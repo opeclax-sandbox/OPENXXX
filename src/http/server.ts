@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { pipeline, Transform } from "node:stream";
 import { createServerAuthorizationRepository } from "../adapters/supabase/authorization-repository.js";
 import { createServerProviderEventRepository } from "../adapters/supabase/provider-event-repository.js";
@@ -62,6 +62,7 @@ export interface ProviderWebhookRuntimeConfig {
   yotiEnvironment?: "production" | "sandbox";
   ageAssuranceValidityDays?: number;
   trustCloudflareCountryHeader?: boolean;
+  yotiOAuthDiagnosticToken?: string;
 }
 
 export function createApp(
@@ -80,6 +81,30 @@ export function createApp(
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "GET" && url.pathname === "/health") {
       return json(res, 200, { status: "ok", service: "openxxx", stage: "provider-adapter-integration" });
+    }
+
+    // Temporary sandbox-only diagnostic: verifies OAuth token acquisition without creating an age-assurance session.
+    if (req.method === "POST" && url.pathname === "/internal/yoti/oauth-check") {
+      const expected = providerConfig.yotiOAuthDiagnosticToken;
+      const suppliedHeader = req.headers.authorization;
+      const supplied = typeof suppliedHeader === "string" && suppliedHeader.startsWith("Bearer ")
+        ? suppliedHeader.slice(7)
+        : "";
+      if (!expected) return json(res, 404, { error: "NOT_FOUND" });
+      const expectedBytes = Buffer.from(expected);
+      const suppliedBytes = Buffer.from(supplied);
+      if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
+        return json(res, 401, { error: "DIAGNOSTIC_AUTHENTICATION_REQUIRED" });
+      }
+      if (providerConfig.yotiEnvironment !== "sandbox" || !providerConfig.yotiGetAccessToken || !providerConfig.yotiSdkId) {
+        return json(res, 503, { ok: false, error: "YOTI_SANDBOX_OAUTH_NOT_CONFIGURED" });
+      }
+      try {
+        await providerConfig.yotiGetAccessToken();
+        return json(res, 200, { ok: true, provider: "yoti", environment: "sandbox", check: "oauth_token_acquired" });
+      } catch {
+        return json(res, 502, { ok: false, error: "YOTI_OAUTH_CHECK_FAILED" });
+      }
     }
 
     if (req.method === "POST" && url.pathname === "/v1/age-assurance/session") {
