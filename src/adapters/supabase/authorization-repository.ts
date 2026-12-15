@@ -34,6 +34,8 @@ interface RightsGrantRow {
   rights_holder: string | null;
   license_reference: string | null;
   evidence_uri: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
   expires_at: string | null;
 }
 
