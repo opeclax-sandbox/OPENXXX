@@ -65,7 +65,8 @@ export class PlaybackPolicy {
       const expiry = Date.parse(rights.expiresAt);
       if (!Number.isFinite(expiry) || expiry <= Date.now()) return { allowed: false, reason: "RIGHTS_EXPIRED" };
     }
-    if (rights.territoryAllowlist.length > 0 && !rights.territoryAllowlist.includes(viewer.territory)) {
+    if (rights.territoryAllowlist.length === 0) return { allowed: false, reason: "TERRITORY_GRANT_MISSING" };
+    if (!rights.territoryAllowlist.includes("*") && !rights.territoryAllowlist.includes(viewer.territory)) {
       return { allowed: false, reason: "TERRITORY_NOT_ALLOWED" };
     }
     if (viewer.territory === "ZZ") return { allowed: false, reason: "TERRITORY_UNKNOWN" };
