@@ -3,6 +3,8 @@ import { createServerAuthorizationRepository } from "../adapters/supabase/author
 import { createServerProviderEventRepository } from "../adapters/supabase/provider-event-repository.js";
 import { SupabaseRestClient } from "../adapters/supabase/rest-client.js";
 import { SupabaseSourceRepository } from "../adapters/supabase/source-repository.js";
+import { createServerManagedMediaRepository } from "../adapters/supabase/managed-media-repository.js";
+import type { R2PresignedDeliveryAdapter } from "../adapters/storage/r2-presigned-delivery.js";
 import { SupabaseViewerIdentityAdapter } from "../adapters/supabase/viewer-identity.js";
 import {
   normalizeAgeAssuranceEvent, normalizeEntitlementEvent, verifyProviderSignature
@@ -51,7 +53,8 @@ export function createApp(
   registry: SourceRegistry,
   allowlist: string[],
   supabase?: SupabaseRuntimeConfig,
-  providerConfig: ProviderWebhookRuntimeConfig = {}
+  providerConfig: ProviderWebhookRuntimeConfig = {},
+  delivery?: R2PresignedDeliveryAdapter
 ) {
   const catalog = new CatalogAggregator(registry);
 
@@ -164,10 +167,35 @@ export function createApp(
         };
         const decision = policy.authorize(viewer, rights);
         if (!decision.allowed) return json(res, 403, { error: decision.reason ?? "PLAYBACK_DENIED" });
-        // Validate the configured host boundary, but do not return provider URLs until
-        // a signed delivery adapter is implemented and configured.
-        validateProviderUrl(source.url, allowlist);
-        return json(res, 503, { error: "SIGNED_DELIVERY_NOT_CONFIGURED" });
+        const deliveryMode = body.deliveryMode ?? "direct";
+        if (deliveryMode !== "direct" && deliveryMode !== "managed") {
+          return json(res, 400, { error: "INVALID_DELIVERY_MODE" });
+        }
+        if (deliveryMode === "direct") {
+          validateProviderUrl(source.url, allowlist);
+          return json(res, 503, { error: "DIRECT_SIGNED_DELIVERY_NOT_CONFIGURED" });
+        }
+        if (!snapshot.sourceRights.canStore) {
+          return json(res, 403, { error: "MANAGED_STORAGE_RIGHTS_DENIED" });
+        }
+        if (!delivery) return json(res, 503, { error: "R2_DELIVERY_NOT_CONFIGURED" });
+        const managedMedia = await createServerManagedMediaRepository(
+          supabase.url, supabase.publishableKey, supabase.serviceRoleKey
+        ).getReadyObject(source.id);
+        if (!managedMedia) return json(res, 503, { error: "MANAGED_MEDIA_NOT_READY" });
+        const signed = await delivery.createPlaybackUrl({
+          objectKey: managedMedia.objectKey,
+          protocol: managedMedia.protocol,
+          contentType: managedMedia.contentType
+        });
+        return json(res, 200, {
+          mode: "managed",
+          videoId: body.videoId,
+          sourceId: source.id,
+          protocol: signed.protocol,
+          playbackUrl: signed.url,
+          expiresAt: signed.expiresAt
+        });
       } catch (error) {
         if (error instanceof Error && error.message === "REQUEST_BODY_TOO_LARGE") return json(res, 413, { error: "REQUEST_BODY_TOO_LARGE" });
         if (error instanceof Error && error.message === "INVALID_JSON") return json(res, 400, { error: "INVALID_JSON" });
