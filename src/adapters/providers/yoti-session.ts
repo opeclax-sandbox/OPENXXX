@@ -1,7 +1,8 @@
 export type YotiEnvironment = "production" | "sandbox";
 
 export interface YotiAgeSessionConfig {
-  apiToken: string;
+  apiToken?: string;
+  getAccessToken?: () => Promise<string>;
   sdkId: string;
   notificationUrl: string;
   environment?: YotiEnvironment;
@@ -32,7 +33,7 @@ export async function createYotiAgeSession(
   fetcher: typeof fetch = fetch
 ): Promise<YotiAgeSession> {
   const environment = config.environment ?? "production";
-  if (!config.apiToken || !/^[a-zA-Z0-9_-]{14,40}$/.test(config.sdkId) ||
+  if ((!config.apiToken && !config.getAccessToken) || !/^[a-zA-Z0-9_-]{14,40}$/.test(config.sdkId) ||
       !(environment in ENDPOINTS)) {
     throw new Error("YOTI_CONFIGURATION_INVALID");
   }
@@ -43,10 +44,11 @@ export async function createYotiAgeSession(
   if (!Number.isInteger(ttl) || ttl < 60 || ttl > 86_400) throw new Error("YOTI_SESSION_TTL_INVALID");
 
   const endpoint = ENDPOINTS[environment];
+  const accessToken = config.getAccessToken ? await config.getAccessToken() : config.apiToken!;
   const response = await fetcher(endpoint.sessions, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${config.apiToken}`,
+      authorization: `Bearer ${accessToken}`,
       "yoti-sdk-id": config.sdkId,
       "content-type": "application/json"
     },
