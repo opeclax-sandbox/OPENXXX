@@ -40,9 +40,9 @@ safe-outputs:
     base-branch: feature/vod-platform-foundation
     allowed-base-branches:
       - feature/vod-platform-foundation
-    branch-prefix: "agent-fix/"
+    branch-prefix: "feature/agent-fix/"
     allowed-branches:
-      - "agent-fix/*"
+      - "feature/agent-fix/*"
     preserve-branch-name: true
     exclude-lock-yml: true
     allowed-files:
@@ -87,4 +87,4 @@ Validation required before proposing a fix:
 
 Run all relevant checks after the change. Do not claim a check passed unless its command completed successfully. If the environment cannot run a check, report it as not run. If any required check fails, do not create a PR; report the failure and evidence instead.
 
-If a minimal fix is validated, request one short branch slug; the safe-output policy prefixes it with agent-fix/ and create exactly one Draft PR targeting feature/vod-platform-foundation. The PR description must include the defect, root cause, changed files, tests run with actual results, residual risks, and an explicit note that the PR has not been merged. Use only the create_pull_request safe output. If no safe, reproducible fix is established, make no changes and return a diagnostic report.
+If a minimal fix is validated, request one short branch slug; the safe-output policy prefixes it with feature/agent-fix/ and create exactly one Draft PR targeting feature/vod-platform-foundation. The PR description must include the defect, root cause, changed files, tests run with actual results, residual risks, and an explicit note that the PR has not been merged. Use only the create_pull_request safe output. If no safe, reproducible fix is established, make no changes and return a diagnostic report.
