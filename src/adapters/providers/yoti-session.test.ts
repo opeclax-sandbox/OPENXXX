@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { constants, generateKeyPairSync, verify as cryptoVerify } from "node:crypto";\nimport { createYotiAgeSession, createYotiSandboxAccessToken, createYotiSandboxAgeSession } from "./yoti-session.js";
+import { constants, generateKeyPairSync, verify as cryptoVerify } from "node:crypto";
+import { createYotiAgeSession, createYotiSandboxAccessToken, createYotiSandboxAgeSession } from "./yoti-session.js";
 
 test("creates an OVER 18 production session with opaque reference", async () => {
   let requestBody: Record<string, unknown> | undefined;
