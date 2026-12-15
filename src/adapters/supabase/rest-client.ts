@@ -60,4 +60,42 @@ export class SupabaseRestClient {
     if (!Array.isArray(rows)) throw new Error("Unexpected Supabase table response");
     return rows as T[];
   }
+
+  async upsert<T>(table: string, row: Record<string, unknown>, onConflict: string): Promise<T[]> {
+    if (!/^[a-z_][a-z0-9_]*$/i.test(table) || !/^[a-z_,]+$/i.test(onConflict)) throw new Error("Invalid Supabase upsert target");
+    const response = await this.fetcher(`${this.baseUrl}/rest/v1/${table}?on_conflict=${encodeURIComponent(onConflict)}`, {
+      method: "POST",
+      headers: {
+        apikey: this.publishableKey,
+        authorization: `Bearer ${this.accessToken}`,
+        "content-type": "application/json",
+        prefer: "resolution=merge-duplicates,return=representation"
+      },
+      body: JSON.stringify(row),
+      signal: AbortSignal.timeout(8_000)
+    });
+    if (!response.ok) throw new SupabaseRequestError("Supabase write rejected", response.status);
+    const result = await response.json() as unknown;
+    if (!Array.isArray(result)) throw new Error("Unexpected Supabase write response");
+    return result as T[];
+  }
+
+  async insert<T>(table: string, row: Record<string, unknown>, ignoreDuplicate = false): Promise<T[]> {
+    if (!/^[a-z_][a-z0-9_]*$/i.test(table)) throw new Error("Invalid table identifier");
+    const response = await this.fetcher(`${this.baseUrl}/rest/v1/${table}`, {
+      method: "POST",
+      headers: {
+        apikey: this.publishableKey,
+        authorization: `Bearer ${this.accessToken}`,
+        "content-type": "application/json",
+        prefer: `${ignoreDuplicate ? "resolution=ignore-duplicates," : ""}return=representation`
+      },
+      body: JSON.stringify(row),
+      signal: AbortSignal.timeout(8_000)
+    });
+    if (!response.ok) throw new SupabaseRequestError("Supabase insert rejected", response.status);
+    const result = await response.json() as unknown;
+    if (!Array.isArray(result)) throw new Error("Unexpected Supabase insert response");
+    return result as T[];
+  }
 }
