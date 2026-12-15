@@ -85,13 +85,127 @@ a:hover{text-decoration:underline}
   </main>
   <div class="home-indicator" aria-hidden="true"></div>
 </div>
-<script>
-const password=document.getElementById("password");
-const reveal=document.getElementById("toggle-password");
-reveal.addEventListener("click",()=>{const show=password.type==="password";password.type=show?"text":"password";reveal.setAttribute("aria-pressed",String(show));reveal.setAttribute("aria-label",show?"Ẩn mật khẩu":"Hiện mật khẩu")});
-const notice=document.getElementById("notice");
-document.getElementById("login-form").addEventListener("submit",event=>{event.preventDefault();notice.textContent="Giao diện đã sẵn sàng; API đăng nhập chưa được kết nối."});
-document.querySelectorAll("[data-provider]").forEach(button=>button.addEventListener("click",()=>{notice.textContent="Đăng nhập "+button.dataset.provider+" chưa được cấu hình OAuth."}));
-</script>
+<script type="module">
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+const SUPABASE_URL = "__SUPABASE_URL__";
+const SUPABASE_PUBLISHABLE_KEY = "__SUPABASE_PUBLISHABLE_KEY__";
+const notice = document.getElementById("notice");
+const form = document.getElementById("login-form");
+const password = document.getElementById("password");
+const reveal = document.getElementById("toggle-password");
+const submit = form.querySelector('[type="submit"]');
+const remember = form.elements.remember;
+const email = document.getElementById("email");
+const setNotice = (message, kind = "info") => {
+  notice.textContent = message;
+  notice.style.color = kind === "error" ? "#ff9b9b" : kind === "success" ? "#9fe0b2" : "#f0c879";
+};
+reveal.addEventListener("click", () => {
+  const show = password.type === "password";
+  password.type = show ? "text" : "password";
+  reveal.setAttribute("aria-pressed", String(show));
+  reveal.setAttribute("aria-label", show ? "Ẩn mật khẩu" : "Hiện mật khẩu");
+});
+if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
+  setNotice("Supabase Auth chưa được cấu hình trên môi trường này.", "error");
+} else {
+  const storage = remember.checked ? localStorage : sessionStorage;
+  const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storage }
+  });
+  const setBusy = (busy) => { submit.disabled = busy; submit.textContent = busy ? "ĐANG XỬ LÝ…" : "ĐĂNG NHẬP"; };
+  const showSignedIn = (user) => {
+    if (!user) return;
+    setNotice("Đã xác minh phiên đăng nhập: " + (user.email || "tài khoản") + ".", "success");
+    submit.textContent = "ĐÃ ĐĂNG NHẬP";
+  };
+  const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+    if (event === "SIGNED_OUT") {
+      setNotice("Bạn đã đăng xuất.");
+      submit.disabled = false;
+      submit.textContent = "ĐĂNG NHẬP";
+    } else if (event === "PASSWORD_RECOVERY") {
+      setNotice("Đặt mật khẩu mới sau khi xác minh email.", "success");
+      password.autocomplete = "new-password";
+    } else if (session && (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "INITIAL_SESSION")) {
+      showSignedIn(session.user);
+    }
+  });
+  window.addEventListener("pagehide", () => authListener.subscription.unsubscribe(), { once: true });
+  const { data: current, error: sessionError } = await supabase.auth.getUser();
+  if (current?.user) showSignedIn(current.user);
+  else if (sessionError && sessionError.name !== "AuthSessionMissingError") setNotice("Không thể xác minh phiên hiện tại. Hãy đăng nhập lại.", "error");
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const emailValue = email.value.trim();
+    const passwordValue = password.value;
+    if (!emailValue || !passwordValue) { setNotice("Nhập email và mật khẩu.", "error"); return; }
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email: emailValue, password: passwordValue });
+      if (error) throw error;
+      const { data: verified, error: verifyError } = await supabase.auth.getUser(data.session?.access_token);
+      if (verifyError || !verified.user) throw verifyError || new Error("SESSION_NOT_VERIFIED");
+      showSignedIn(verified.user);
+    } catch (error) {
+      setNotice(error?.message || "Đăng nhập không thành công.", "error");
+    } finally {
+      submit.disabled = false;
+      if (submit.textContent === "ĐANG XỬ LÝ…") submit.textContent = "ĐĂNG NHẬP";
+    }
+  });
+
+  document.querySelectorAll("[data-provider]").forEach((button) => button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      const provider = button.dataset.provider.toLowerCase();
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: window.location.origin + "/auth" }
+      });
+      if (error) throw error;
+    } catch (error) {
+      setNotice(error?.message || "Không thể bắt đầu OAuth.", "error");
+      button.disabled = false;
+    }
+  }));
+
+  document.querySelector('a[href="/auth/forgot-password"]').addEventListener("click", async (event) => {
+    event.preventDefault();
+    const emailValue = email.value.trim();
+    if (!emailValue) { setNotice("Nhập email trước để nhận liên kết đặt lại mật khẩu.", "error"); return; }
+    const { error } = await supabase.auth.resetPasswordForEmail(emailValue, {
+      redirectTo: window.location.origin + "/auth?mode=recovery"
+    });
+    setNotice(error ? error.message : "Nếu email hợp lệ, liên kết đặt lại mật khẩu đã được gửi.", error ? "error" : "success");
+  });
+
+  document.querySelector('a[href="/auth/register"]').addEventListener("click", async (event) => {
+    event.preventDefault();
+    const emailValue = email.value.trim();
+    const passwordValue = password.value;
+    if (!emailValue || passwordValue.length < 8) {
+      setNotice("Nhập email và mật khẩu tối thiểu 8 ký tự để đăng ký.", "error"); return;
+    }
+    const { data, error } = await supabase.auth.signUp({
+      email: emailValue, password: passwordValue,
+      options: { emailRedirectTo: window.location.origin + "/auth" }
+    });
+    setNotice(error ? error.message : (data.session ? "Đăng ký thành công." : "Kiểm tra email để xác nhận tài khoản."), error ? "error" : "success");
+  });
+
+  if (new URLSearchParams(location.search).get("mode") === "recovery") {
+    submit.textContent = "CẬP NHẬT MẬT KHẨU";
+    password.autocomplete = "new-password";
+    form.addEventListener("submit", async (event) => {
+      if (submit.textContent !== "CẬP NHẬT MẬT KHẨU") return;
+      event.preventDefault();
+      const { error } = await supabase.auth.updateUser({ password: password.value });
+      setNotice(error ? error.message : "Mật khẩu đã được cập nhật.", error ? "error" : "success");
+    }, { capture: true });
+  }
+}
+</script>>
 </body>
 </html>`;
