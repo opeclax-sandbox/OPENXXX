@@ -55,6 +55,7 @@ export interface ProviderWebhookRuntimeConfig {
   yotiSdkId?: string;
   yotiPublicKeyPem?: string;
   yotiNotificationUrl?: string;
+  yotiEnvironment?: "production" | "sandbox";
   ageAssuranceValidityDays?: number;
   trustCloudflareCountryHeader?: boolean;
 }
@@ -93,7 +94,8 @@ export function createApp(
         const yotiSession = await createYotiAgeSession({
           apiToken: providerConfig.yotiApiToken,
           sdkId: providerConfig.yotiSdkId,
-          notificationUrl: providerConfig.yotiNotificationUrl
+          notificationUrl: providerConfig.yotiNotificationUrl,
+          environment: providerConfig.yotiEnvironment ?? "production"
         }, referenceId);
         await createServerYotiSessionRepository(
           supabase.url, supabase.publishableKey, supabase.serviceRoleKey
