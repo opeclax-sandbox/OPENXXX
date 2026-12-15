@@ -56,6 +56,6 @@ Set `YOTI_SDK_ID` from the matching Yoti Sandbox application. `YOTI_KEY` takes p
 The age-assurance webhook verification key is separate from the OAuth private key. Keep `YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM` and `YOTI_NOTIFICATION_URL` configured independently. Sandbox configuration does not authorize production traffic.
 
 
-### Temporary Yoti OAuth diagnostic
+### One-time Yoti OAuth sandbox diagnostic
 
-On the sandbox branch only, `POST /internal/yoti/oauth-check` verifies that the configured Yoti OAuth credentials can obtain a token. It requires `Authorization: Bearer <YOTI_OAUTH_DIAGNOSTIC_TOKEN>`, and the token is never included in the response. Success returns only `{ ok: true, provider: "yoti", environment: "sandbox", check: "oauth_token_acquired" }`; failures return generic error codes. This route does not create an age-assurance session. Leave the diagnostic token unset to keep the route disabled (404), and remove the temporary route after validation.
+For an isolated OAuth check, set `YOTI_OAUTH_DIAGNOSTIC_ONCE=true` on the sandbox service and deploy. On startup the service attempts to acquire a Yoti Sandbox OAuth token and writes only a success/failure marker to application logs. The access token is never logged, and no age-assurance session is created. Remove the flag after the check. This does not require a separate diagnostic bearer token or public diagnostic endpoint.
