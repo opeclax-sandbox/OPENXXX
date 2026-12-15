@@ -71,6 +71,7 @@ export function normalizeYotiNotification(
       !/^[0-9a-f-]{36}$/i.test(session.viewerId) ||
       !/^[A-Z]{2}$/.test(session.countryCode) ||
       session.verificationType !== "OVER" || session.threshold !== 18 ||
+      !Number.isFinite(Date.parse(session.providerExpiresAt)) || Date.parse(session.providerExpiresAt) <= now.getTime() ||
       !Number.isInteger(validityDays) || validityDays < 1 || validityDays > 365) return null;
 
   const occurredAt = new Date(notification.timestamp * 1000);
