@@ -3,6 +3,7 @@ import { SourceRegistry } from "./services/source-registry.js";
 import { createR2PresignedDeliveryAdapter } from "./adapters/storage/r2-presigned-delivery.js";
 import { createR2HlsGateway } from "./adapters/storage/r2-hls-gateway.js";
 import { MuxPlaybackSigner } from "./adapters/providers/mux-playback-signer.js";
+import { YotiOAuthTokenProvider } from "./adapters/providers/yoti-oauth-token.js";
 
 const registry = new SourceRegistry();
 // No real media URLs or providers are registered in the public starter repository.
@@ -16,13 +17,20 @@ const supabase = supabaseUrl && supabasePublishableKey
   ? { url: supabaseUrl, publishableKey: supabasePublishableKey, ...(serviceRoleKey ? { serviceRoleKey } : {}) }
   : undefined;
 
+const yotiPrivateKeyPem = process.env.YOTI_PRIVATE_KEY_PEM;
+const yotiSdkId = process.env.YOTI_SDK_ID;
+const yotiOAuth = yotiPrivateKeyPem && yotiSdkId
+  ? new YotiOAuthTokenProvider({ sdkId: yotiSdkId, privateKeyPem: yotiPrivateKeyPem.replace(/\\n/g, "\n") })
+  : undefined;
+
 const providerConfig = {
   ...(process.env.AGE_ASSURANCE_WEBHOOK_SECRET ? { ageAssuranceSecret: process.env.AGE_ASSURANCE_WEBHOOK_SECRET } : {}),
   ...(process.env.ENTITLEMENT_WEBHOOK_SECRET ? { entitlementSecret: process.env.ENTITLEMENT_WEBHOOK_SECRET } : {}),
   ...(process.env.AGE_ASSURANCE_PROVIDER ? { ageAssuranceProvider: process.env.AGE_ASSURANCE_PROVIDER } : {}),
   ...(process.env.ENTITLEMENT_ISSUER ? { entitlementIssuer: process.env.ENTITLEMENT_ISSUER } : {}),
   ...(process.env.YOTI_API_TOKEN ? { yotiApiToken: process.env.YOTI_API_TOKEN } : {}),
-  ...(process.env.YOTI_SDK_ID ? { yotiSdkId: process.env.YOTI_SDK_ID } : {}),
+  ...(yotiSdkId ? { yotiSdkId } : {}),
+  ...(yotiOAuth ? { yotiGetAccessToken: () => yotiOAuth.getAccessToken() } : {}),
   ...(process.env.YOTI_ENVIRONMENT === "sandbox" ? { yotiEnvironment: "sandbox" as const } : {}),
   ...(process.env.YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM ? { yotiPublicKeyPem: process.env.YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM.replace(/\\n/g, "\n") } : {}),
   ...(process.env.YOTI_NOTIFICATION_URL ? { yotiNotificationUrl: process.env.YOTI_NOTIFICATION_URL } : {}),
