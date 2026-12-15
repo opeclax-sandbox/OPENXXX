@@ -244,7 +244,7 @@ export function createApp(
       }
       res.writeHead(204, {
         "access-control-allow-origin": origin,
-        "access-control-allow-methods": "GET, HEAD, OPTIONS",
+        "access-control-allow-methods": "GET, OPTIONS",
         "access-control-allow-headers": "Range, If-Range",
         "access-control-expose-headers": "Accept-Ranges, Content-Length, Content-Range, ETag",
         "access-control-max-age": "600",
