@@ -35,7 +35,7 @@ export function createApp(registry: SourceRegistry, allowlist: string[], supabas
         const identity = await new SupabaseViewerIdentityAdapter(supabase.url, supabase.publishableKey)
           .authenticate(req.headers.authorization);
         if (!identity) return json(res, 401, { error: "AUTHENTICATION_REQUIRED" });
-        const client = new SupabaseRestClient(supabase.url, supabase.publishableKey, req.headers.authorization!.slice(7));
+        const client = new SupabaseRestClient(supabase.url, supabase.publishableKey, identity.accessToken);
         const sources = await new SupabaseSourceRepository(client).listApprovedStreamSources(externalVideoId);
         if (sources.length === 0) return json(res, 404, { error: "NOT_FOUND" });
         // Never expose provider playback URLs or signed credentials in catalog responses.
