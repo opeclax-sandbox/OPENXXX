@@ -30,7 +30,7 @@ function parsePrivateKey(value: string): KeyObject {
 export class YotiOAuthTokenProvider {
   private readonly privateKey: KeyObject;
   private cached?: CachedToken;
-  private pending?: Promise<string>;
+  private pending: Promise<string> | undefined;
 
   constructor(
     private readonly config: YotiOAuthConfig,
