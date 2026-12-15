@@ -69,7 +69,8 @@ export function createApp(
   providerConfig: ProviderWebhookRuntimeConfig = {},
   delivery?: R2PresignedDeliveryAdapter,
   hlsDelivery?: R2HlsGateway,
-  muxSigner?: MuxPlaybackSigner
+  muxSigner?: MuxPlaybackSigner,
+  playbackCorsOrigins: string[] = []
 ) {
   const catalog = new CatalogAggregator(registry);
 
@@ -236,10 +237,34 @@ export function createApp(
       return item ? json(res, 200, item) : json(res, 404, { error: "NOT_FOUND" });
     }
 
+    if (req.method === "OPTIONS" && url.pathname.startsWith("/v1/managed/hls/")) {
+      const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
+      if (!origin || !playbackCorsOrigins.includes(origin)) {
+        return json(res, 403, { error: "PLAYBACK_ORIGIN_NOT_ALLOWED" });
+      }
+      res.writeHead(204, {
+        "access-control-allow-origin": origin,
+        "access-control-allow-methods": "GET, HEAD, OPTIONS",
+        "access-control-allow-headers": "Range, If-Range",
+        "access-control-expose-headers": "Accept-Ranges, Content-Length, Content-Range, ETag",
+        "access-control-max-age": "600",
+        "vary": "Origin",
+        "cache-control": "no-store"
+      });
+      return res.end();
+    }
+
     if (req.method === "GET" && url.pathname.startsWith("/v1/managed/hls/")) {
       if (!hlsDelivery) return json(res, 503, { error: "R2_HLS_DELIVERY_NOT_CONFIGURED" });
       const token = url.pathname.slice("/v1/managed/hls/".length);
       if (!token || token.length > 4096) return json(res, 400, { error: "HLS_TOKEN_INVALID" });
+      const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
+      if (origin && !playbackCorsOrigins.includes(origin)) return json(res, 403, { error: "PLAYBACK_ORIGIN_NOT_ALLOWED" });
+      const corsHeaders = origin ? {
+        "access-control-allow-origin": origin,
+        "access-control-expose-headers": "Accept-Ranges, Content-Length, Content-Range, ETag",
+        "vary": "Origin"
+      } : {};
       try {
         const range = typeof req.headers.range === "string" ? req.headers.range : undefined;
         const object = await hlsDelivery.getObject(token, range);
@@ -247,7 +272,8 @@ export function createApp(
           res.writeHead(200, {
             "content-type": object.contentType,
             "cache-control": "private, no-store",
-            "x-content-type-options": "nosniff"
+            "x-content-type-options": "nosniff",
+            ...corsHeaders
           });
           return res.end(object.manifest);
         }
@@ -259,7 +285,8 @@ export function createApp(
           "x-content-type-options": "nosniff",
           ...(object.contentLength !== undefined ? { "content-length": object.contentLength } : {}),
           ...(object.contentRange ? { "content-range": object.contentRange } : {}),
-          ...(object.etag ? { etag: object.etag } : {})
+          ...(object.etag ? { etag: object.etag } : {}),
+          ...corsHeaders
         });
         if (!object.body) return res.end();
         if (object.body instanceof Uint8Array) return res.end(Buffer.from(object.body));
