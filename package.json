@@ -4,13 +4,15 @@
   "private": true,
   "description": "Hybrid VOD platform foundation for HXX and ClipViet",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --import tsx --test src/services/direct-resolver.test.ts src/security/playback-policy.test.ts src/workers/managed-ingestion-worker.test.ts src/adapters/supabase/rest-client.test.ts src/adapters/supabase/authorization-repository.test.ts"
+    "test": "node --import tsx --test src/services/direct-resolver.test.ts src/security/playback-policy.test.ts src/workers/managed-ingestion-worker.test.ts src/adapters/supabase/rest-client.test.ts src/adapters/supabase/authorization-repository.test.ts src/adapters/providers/signed-webhook.test.ts src/adapters/supabase/provider-event-repository.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
