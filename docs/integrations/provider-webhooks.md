@@ -1,73 +1,111 @@
-# Provider webhook integration contract
+# Age assurance, entitlement and signed delivery integration
 
-**Status:** generic server-side adapter implemented; no real vendor or issuer is configured.
+**Status:** vendor adapter source and test fixtures are present. No live vendor account, credential, R2 bucket or payment provider is connected.
 
-## Endpoints
+## Age assurance provider: Yoti
 
-- `POST /v1/webhooks/age-assurance`
+Yoti Age Verification Service is the selected first integration target. The server creates an `OVER` session with an age threshold of 18 and enables age estimation, Digital ID and document scan methods. Actual method availability and account configuration remain subject to Yoti onboarding and applicable local rules.
+
+### Start a verification session
+
+Authenticated viewer endpoint:
+
+```http
+POST /v1/age-assurance/session
+Authorization: Bearer <Supabase access token>
+```
+
+The API requires:
+- `YOTI_API_TOKEN`, `YOTI_SDK_ID`, and `YOTI_NOTIFICATION_URL`.
+- `TRUST_CLOUDFLARE_COUNTRY_HEADER=true`.
+- A Cloudflare-proxied origin where direct origin access is blocked and Cloudflare overwrites `CF-IPCountry`.
+
+The server generates a random opaque `reference_id`, binds the provider session to the authenticated Supabase viewer, and stores the trusted two-letter country code in `age_assurance_sessions`. It does not accept a viewer ID or country code from the request body.
+
+The returned `verificationUrl` opens Yoti's hosted verification flow.
+
+### Yoti notification
+
+```http
+POST /v1/webhooks/yoti-age-assurance
+```
+
+Yoti's notification signature is RSA-SHA256 with RSA-PSS padding. Verification follows Yoti's documented canonicalization: remove `sequence_number` and `signature`, JSON serialize the remaining fields, remove whitespace, then verify the Base64 signature using the configured Yoti Age Verification public key.
+
+Mapping:
+- `session_key` + `reference_id` must match a pending server-created session.
+- `state=COMPLETE` maps to `verified` only for the stored `OVER` / 18+ session.
+- `FAIL`, `ERROR` and other non-success terminal states map to a non-authorizing rejected result.
+- `id` + `sequence_number` form the idempotency event key.
+- `evidence_id` is hashed before persistence.
+- Country comes from the server-side session mapping, never from the notification body.
+- Expired sessions, mismatched references, invalid signatures and stale sequence numbers do not authorize playback.
+
+Set `AGE_ASSURANCE_VALIDITY_DAYS` only after selecting the re-verification policy for the applicable jurisdictions. It is deliberately not assigned a default.
+
+### Yoti environment variables
+
+```dotenv
+YOTI_API_TOKEN=
+YOTI_SDK_ID=
+YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM=
+YOTI_NOTIFICATION_URL=https://api.example.com/v1/webhooks/yoti-age-assurance
+AGE_ASSURANCE_VALIDITY_DAYS=
+TRUST_CLOUDFLARE_COUNTRY_HEADER=false
+```
+
+## Entitlement issuer
+
+The first issuer is the platform's own server-side `openxxx-entitlements` ledger, not a payment processor. The existing signed HMAC webhook contract remains:
+
 - `POST /v1/webhooks/entitlements`
+- `x-provider-event-id`
+- `x-provider-timestamp` (Unix seconds, maximum five-minute skew)
+- `x-provider-signature: sha256=<hex HMAC-SHA256(eventId.timestamp.rawBody)>`
 
-Both endpoints require the following headers:
+Only server-to-server entitlement events may update the ledger. The browser cannot assert an active entitlement. A payment processor is not selected; obtain written acceptance for the adult-content business model before integrating any processor. Stripe's published restricted-business policy excludes pornography and sexually explicit media.
 
-- `x-provider-event-id`: stable event identifier.
-- `x-provider-timestamp`: Unix timestamp in seconds.
-- `x-provider-signature`: `sha256=<hex HMAC-SHA256>`.
+## Managed signed delivery
 
-The signature input is exactly:
+`POST /v1/playback` accepts `{"videoId":"…","deliveryMode":"managed"}`.
 
-```text
-event-id.timestamp.raw-request-body
+A response is issued only if:
+- Supabase viewer authentication succeeds.
+- Age assurance is verified and unexpired.
+- The viewer has an active entitlement for this content.
+- A current source rights grant explicitly allows streaming and storage in the viewer's territory.
+- A `managed_media_objects` row for the catalog item has `status=ready`.
+- The server has R2 credentials and the object key is validated.
+
+R2 delivery uses a server-generated S3-compatible GET presigned URL with a 30–900 second lifetime. R2 presigned URLs are bearer tokens and must not be logged or persisted. The current adapter supports MP4 objects only. HLS remains blocked until a manifest/segment rewriting gateway is implemented; signing only the master playlist would not protect its child segments. Direct provider URLs also remain blocked until a provider-specific signer exists.
+
+R2 configuration:
+
+```dotenv
+R2_ACCOUNT_ID=
+R2_BUCKET=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+R2_PLAYBACK_TTL_SECONDS=300
 ```
 
-The timestamp must be within five minutes of server time. The HMAC is compared with a constant-time comparison. The raw body is capped at 16 KiB. A browser-supplied status or query parameter is never accepted as proof.
+## Database and rollout
 
-## Age-assurance payload
+Migration: `supabase/migrations/20261216000100_add_rights_age_entitlement_and_provider_events.sql`.
 
-```json
-{
-  "eventId": "evt_123",
-  "viewerId": "00000000-0000-4000-8000-000000000001",
-  "status": "verified",
-  "countryCode": "VN",
-  "proofReference": "opaque-provider-reference",
-  "verifiedAt": "2026-12-01T00:00:00.000Z",
-  "expiresAt": "2027-12-01T00:00:00.000Z",
-  "revokedAt": null,
-  "occurredAt": "2026-12-01T00:00:00.000Z"
-}
-```
+The migration creates:
+- `viewer_age_assurance`
+- `viewer_entitlements`
+- `source_rights_grants`
+- `age_assurance_sessions`
+- `provider_webhook_events`
+- `managed_media_objects`
 
-Accepted status values: `verified`, `expired`, `revoked`, `rejected`. A verified result requires a two-letter country code, proof reference, verification time and a later expiry. Only a SHA-256 hash of the proof reference is persisted.
+RLS is enabled and browser roles receive no table privileges. Only `service_role` is granted table access. The migration is validated by the repository's ephemeral PostgreSQL test, but it has not been applied to any Supabase project. A full Supabase CLI local stack test remains a separate step.
 
-## Entitlement payload
+## Security boundary
 
-```json
-{
-  "eventId": "evt_456",
-  "viewerId": "00000000-0000-4000-8000-000000000001",
-  "contentId": "content-123",
-  "entitlementCode": "watch",
-  "status": "active",
-  "externalReference": "opaque-order-reference",
-  "startsAt": "2026-12-01T00:00:00.000Z",
-  "endsAt": "2027-12-01T00:00:00.000Z",
-  "occurredAt": "2026-12-01T00:00:00.000Z"
-}
-```
-
-Accepted status values: `active`, `expired`, `revoked`. Entitlement is scoped to one viewer, one content ID and one entitlement code. Only a hash of the external reference is persisted.
-
-## Operational controls
-
-- Configure separate random secrets using `AGE_ASSURANCE_WEBHOOK_SECRET` and `ENTITLEMENT_WEBHOOK_SECRET`.
-- Configure provider identifiers using `AGE_ASSURANCE_PROVIDER` and `ENTITLEMENT_ISSUER`.
-- Keep all secrets server-side. Never expose service-role or webhook secrets to a browser or public build.
-- The proposal adds unique keys for provider/viewer and viewer/content/entitlement/issuer upserts, plus `provider_webhook_events` to retain event IDs and payload hashes without raw payloads.
-- Older events are rejected when their occurrence timestamp predates the latest stored record timestamp.
-- A real provider still needs an explicit field/status mapping and a test delivery before its webhook can be enabled.
-
-## Playback remains locked
-
-`POST /v1/playback` now authenticates the viewer and evaluates the age, entitlement, territory and source-rights records. Denials return HTTP 403. Missing adapter configuration or lookup failures return HTTP 503. Even when authorization passes, the endpoint returns `SIGNED_DELIVERY_NOT_CONFIGURED` until a signed delivery adapter exists. It does not return raw provider URLs or open playback.
-
-The SQL remains a proposal and must be reviewed/applied to a disposable local Supabase database before any remote migration. No remote Supabase changes were made by this implementation.
+- Never store raw DOB, ID images, selfie images, biometric templates, or raw provider notification payloads.
+- Never expose service-role, Yoti API, Yoti public-key configuration or R2 credentials to browser bundles.
+- Keep production media URLs and provider credentials out of the public repository.
+- Playback must remain fail-closed when any provider, rights, territory, entitlement, storage mapping or signing dependency is unavailable.
