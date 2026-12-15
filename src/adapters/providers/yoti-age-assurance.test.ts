@@ -56,7 +56,7 @@ test("maps Yoti COMPLETE only to an 18+ verified event with session-bound viewer
 test("fails closed for mismatched sessions, invalid thresholds and non-COMPLETE states", () => {
   const payload = signedPayload();
   assert.equal(normalizeYotiNotification(payload, { ...context, referenceId: "wrong" }, 30), null);
-  assert.equal(normalizeYotiNotification(payload, { ...context, threshold: 16 }, 30), null);
+  assert.equal(normalizeYotiNotification(payload, { ...context, threshold: 16 }, 30), null);\n  assert.equal(normalizeYotiNotification(payload, { ...context, providerExpiresAt: "2026-12-01T00:00:00.000Z" }, 30, new Date(1_800_000_100_000)), null);
   assert.equal(normalizeYotiNotification({ ...payload, state: "ERROR" }, context, 30)?.status, "rejected");
   assert.equal(normalizeYotiNotification(payload, context, 0), null);
 });
