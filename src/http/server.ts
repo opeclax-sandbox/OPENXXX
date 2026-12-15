@@ -9,7 +9,7 @@ import {
 } from "../adapters/providers/signed-webhook.js";
 import type { Rights } from "../domain/types.js";
 import { CatalogAggregator } from "../services/catalog-aggregator.js";
-import { validateProviderUrl } from "../services/direct-resolver.js";
+import { DirectStreamingResolver, validateProviderUrl } from "../services/direct-resolver.js";
 import { SourceRegistry } from "../services/source-registry.js";
 import { PlaybackPolicy } from "../security/playback-policy.js";
 
