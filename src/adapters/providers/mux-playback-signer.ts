@@ -1,4 +1,4 @@
-import { createSign, createPrivateKey } from "node:crypto";
+import { createSign, createPrivateKey, type KeyObject } from "node:crypto";
 
 export interface MuxPlaybackSignerConfig {
   signingKeyId: string;
@@ -27,7 +27,7 @@ function decodePrivateKey(value: string) {
 
 export class MuxPlaybackSigner {
   private readonly ttlSeconds: number;
-  private readonly privateKey;
+  private readonly privateKey: KeyObject;
 
   constructor(private readonly config: MuxPlaybackSignerConfig, private readonly now: () => number = Date.now) {
     if (!config.signingKeyId.trim() || !config.privateKeyPem.trim()) {
@@ -44,7 +44,7 @@ export class MuxPlaybackSigner {
   signPlaybackUrl(rawUrl: string): SignedProviderPlayback {
     const url = new URL(rawUrl);
     if (url.protocol !== "https:" || url.hostname !== "stream.mux.com" ||
-        url.search || url.hash || !/^\/[A-Za-z0-9_-]{10,128}\.m3u8$/.test(url.pathname)) {
+        url.port && url.port !== "443" || url.search || url.hash || !/^\/[A-Za-z0-9_-]{10,128}\.m3u8$/.test(url.pathname)) {
       throw new Error("MUX_SIGNED_PLAYBACK_URL_INVALID");
     }
     const playbackId = url.pathname.slice(1, -5);
