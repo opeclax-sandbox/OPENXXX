@@ -28,7 +28,7 @@ The returned `verificationUrl` opens Yoti's hosted verification flow.
 
 For test runs, set `YOTI_ENVIRONMENT=sandbox`. The adapter then creates sessions at `https://age.yoti.com/sandbox/api/v1/sessions` and returns the hosted test view at `https://age.yoti.com/sandbox`. Production remains the default unless the environment is explicitly set to `sandbox`.
 
-The AVS sandbox requires a verified Yoti organisation, sandbox service/SDK ID and a short-lived OAuth access token from Yoti Central Authentication with the `avs:sessions:create` scope. The sandbox integration guide describes private-key JWT authentication (PS384) and the OAuth token grant. Store the PEM private key and any token only in the secret manager; never commit them. The current adapter accepts the bearer access token as `YOTI_API_TOKEN`; it does not yet mint or refresh OAuth tokens automatically.
+The AVS sandbox requires a verified Yoti organisation and a sandbox service with SDK ID and private PEM key. The adapter now creates a private-key JWT using PS384, exchanges it at `https://auth.api.yoti.com/v1/oauth/token` for the `avs:sessions:create` scope, and caches the bearer token until shortly before expiry. Store `YOTI_SDK_ID` and `YOTI_PRIVATE_KEY_PEM` only in GitHub Secrets or the deployment secret manager. `YOTI_API_TOKEN` remains an optional manual fallback; do not commit any credential.
 
 Run the sandbox sequence with a configured public HTTPS webhook:
 1. Create an 18+ `OVER` session.
@@ -124,3 +124,14 @@ RLS is enabled and browser roles receive no table privileges. Only `service_role
 - Never expose service-role, Yoti API, Yoti public-key configuration or R2 credentials to browser bundles.
 - Keep production media URLs and provider credentials out of the public repository.
 - Playback must remain fail-closed when any provider, rights, territory, entitlement, storage mapping or signing dependency is unavailable.
+
+### Required Yoti secret names
+
+- `YOTI_SDK_ID`: sandbox service SDK ID from Yoti Hub.
+- `YOTI_PRIVATE_KEY_PEM`: private PEM key belonging to that sandbox service.
+- `YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM`: Yoti public key used to verify webhook signatures.
+- `YOTI_NOTIFICATION_URL`: public HTTPS webhook URL.
+- `AGE_ASSURANCE_VALIDITY_DAYS`: approved policy value for the jurisdiction.
+- `TRUST_CLOUDFLARE_COUNTRY_HEADER=true`: only after the origin is locked to Cloudflare and the header is overwritten at ingress.
+
+The OAuth implementation uses a 30-minute PS384 assertion and caches the resulting bearer token. Never add the private key or bearer token to chat, source control, build artifacts or client-side environment variables.
