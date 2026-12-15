@@ -1,34 +1,110 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServerAuthorizationRepository } from "../adapters/supabase/authorization-repository.js";
+import { createServerProviderEventRepository } from "../adapters/supabase/provider-event-repository.js";
 import { SupabaseRestClient } from "../adapters/supabase/rest-client.js";
 import { SupabaseSourceRepository } from "../adapters/supabase/source-repository.js";
 import { SupabaseViewerIdentityAdapter } from "../adapters/supabase/viewer-identity.js";
+import {
+  normalizeAgeAssuranceEvent, normalizeEntitlementEvent, verifyProviderSignature
+} from "../adapters/providers/signed-webhook.js";
+import type { Rights } from "../domain/types.js";
 import { CatalogAggregator } from "../services/catalog-aggregator.js";
-import { DirectStreamingResolver } from "../services/direct-resolver.js";
+import { DirectStreamingResolver, validateProviderUrl } from "../services/direct-resolver.js";
 import { SourceRegistry } from "../services/source-registry.js";
+import { PlaybackPolicy } from "../security/playback-policy.js";
 
 const json = (res: ServerResponse, status: number, body: unknown) => {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(JSON.stringify(body));
 };
 
+async function readBody(req: IncomingMessage, maxBytes = 16_384): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > maxBytes) throw new Error("REQUEST_BODY_TOO_LARGE");
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function parseJson(raw: string): unknown {
+  try { return JSON.parse(raw) as unknown; } catch { throw new Error("INVALID_JSON"); }
+}
+
 export interface SupabaseRuntimeConfig {
   url: string;
   publishableKey: string;
+  serviceRoleKey?: string;
 }
 
-export function createApp(registry: SourceRegistry, allowlist: string[], supabase?: SupabaseRuntimeConfig) {
+export interface ProviderWebhookRuntimeConfig {
+  ageAssuranceSecret?: string;
+  entitlementSecret?: string;
+  ageAssuranceProvider?: string;
+  entitlementIssuer?: string;
+}
+
+export function createApp(
+  registry: SourceRegistry,
+  allowlist: string[],
+  supabase?: SupabaseRuntimeConfig,
+  providerConfig: ProviderWebhookRuntimeConfig = {}
+) {
   const catalog = new CatalogAggregator(registry);
   const resolver = new DirectStreamingResolver(allowlist);
 
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "GET" && url.pathname === "/health") {
-      return json(res, 200, { status: "ok", service: "openxxx", stage: "foundation" });
+      return json(res, 200, { status: "ok", service: "openxxx", stage: "provider-adapter-integration" });
     }
-    if (req.method === "GET" && url.pathname.startsWith("/v1/supabase/catalog/")) {
-      if (!supabase?.url || !supabase.publishableKey) {
-        return json(res, 503, { error: "SUPABASE_NOT_CONFIGURED" });
+
+    if (req.method === "POST" && (url.pathname === "/v1/webhooks/age-assurance" || url.pathname === "/v1/webhooks/entitlements")) {
+      if (!supabase?.url || !supabase.publishableKey || !supabase.serviceRoleKey) {
+        return json(res, 503, { error: "PROVIDER_ADAPTER_NOT_CONFIGURED" });
       }
+      const isAge = url.pathname.endsWith("age-assurance");
+      const secret = isAge ? providerConfig.ageAssuranceSecret : providerConfig.entitlementSecret;
+      const provider = isAge ? providerConfig.ageAssuranceProvider : providerConfig.entitlementIssuer;
+      if (!secret || !provider) return json(res, 503, { error: "PROVIDER_ADAPTER_NOT_CONFIGURED" });
+
+      try {
+        const raw = await readBody(req);
+        const eventId = req.headers["x-provider-event-id"];
+        const timestamp = req.headers["x-provider-timestamp"];
+        const signature = req.headers["x-provider-signature"];
+        const headerValue = (value: string | string[] | undefined) => typeof value === "string" ? value : null;
+        const id = headerValue(eventId);
+        if (!verifyProviderSignature(raw, id, headerValue(timestamp), headerValue(signature), secret)) {
+          return json(res, 401, { error: "PROVIDER_SIGNATURE_INVALID" });
+        }
+        const payload = parseJson(raw);
+        const events = createServerProviderEventRepository(
+          supabase.url, supabase.publishableKey, supabase.serviceRoleKey,
+          { ageProvider: providerConfig.ageAssuranceProvider ?? "unconfigured", entitlementIssuer: providerConfig.entitlementIssuer ?? "unconfigured" }
+        );
+        if (isAge) {
+          const event = normalizeAgeAssuranceEvent(payload, id!);
+          if (!event) return json(res, 400, { error: "AGE_EVENT_INVALID" });
+          const result = await events.saveAgeAssurance(event, raw);
+          return json(res, 202, { accepted: true, result });
+        }
+        const event = normalizeEntitlementEvent(payload, id!);
+        if (!event) return json(res, 400, { error: "ENTITLEMENT_EVENT_INVALID" });
+        const result = await events.saveEntitlement(event, raw);
+        return json(res, 202, { accepted: true, result });
+      } catch (error) {
+        if (error instanceof Error && error.message === "REQUEST_BODY_TOO_LARGE") return json(res, 413, { error: "REQUEST_BODY_TOO_LARGE" });
+        if (error instanceof Error && error.message === "INVALID_JSON") return json(res, 400, { error: "INVALID_JSON" });
+        return json(res, 503, { error: "PROVIDER_EVENT_PROCESSING_UNAVAILABLE" });
+      }
+    }
+
+    if (req.method === "GET" && url.pathname.startsWith("/v1/supabase/catalog/")) {
+      if (!supabase?.url || !supabase.publishableKey) return json(res, 503, { error: "SUPABASE_NOT_CONFIGURED" });
       const externalVideoId = decodeURIComponent(url.pathname.slice("/v1/supabase/catalog/".length));
       if (!externalVideoId || externalVideoId.length > 256) return json(res, 400, { error: "INVALID_VIDEO_ID" });
       try {
@@ -38,25 +114,67 @@ export function createApp(registry: SourceRegistry, allowlist: string[], supabas
         const client = new SupabaseRestClient(supabase.url, supabase.publishableKey, identity.accessToken);
         const sources = await new SupabaseSourceRepository(client).listApprovedStreamSources(externalVideoId);
         if (sources.length === 0) return json(res, 404, { error: "NOT_FOUND" });
-        // Never expose provider playback URLs or signed credentials in catalog responses.
         return json(res, 200, {
-          id: externalVideoId,
-          title: externalVideoId,
-          sourceIds: sources.map((source) => source.id),
-          visibility: "published"
+          id: externalVideoId, title: externalVideoId,
+          sourceIds: sources.map((source) => source.id), visibility: "published"
         });
       } catch {
         return json(res, 503, { error: "CATALOG_PROVIDER_UNAVAILABLE" });
       }
     }
+
     if (req.method === "GET" && url.pathname.startsWith("/v1/catalog/")) {
       const id = decodeURIComponent(url.pathname.slice("/v1/catalog/".length));
       const item = catalog.getPublished(id);
       return item ? json(res, 200, item) : json(res, 404, { error: "NOT_FOUND" });
     }
+
     if (req.method === "POST" && url.pathname === "/v1/playback") {
-      // Fail closed until age assurance, entitlement, territory and signed delivery are integrated.
-      return json(res, 503, { error: "PLAYBACK_GUARD_NOT_CONFIGURED", message: "Playback is disabled until all viewer and rights adapters are configured." });
+      if (!supabase?.url || !supabase.publishableKey || !supabase.serviceRoleKey) {
+        return json(res, 503, { error: "PLAYBACK_GUARD_NOT_CONFIGURED" });
+      }
+      try {
+        const body = parseJson(await readBody(req, 4_096)) as Record<string, unknown>;
+        if (!body || typeof body.videoId !== "string" || !body.videoId.trim() || body.videoId.length > 256) {
+          return json(res, 400, { error: "INVALID_VIDEO_ID" });
+        }
+        const identity = await new SupabaseViewerIdentityAdapter(supabase.url, supabase.publishableKey)
+          .authenticate(req.headers.authorization);
+        if (!identity) return json(res, 401, { error: "AUTHENTICATION_REQUIRED" });
+        const viewerClient = new SupabaseRestClient(supabase.url, supabase.publishableKey, identity.accessToken);
+        const sources = await new SupabaseSourceRepository(viewerClient).listApprovedStreamSources(body.videoId);
+        if (sources.length === 0) return json(res, 404, { error: "NO_APPROVED_SOURCE" });
+        const source = sources[0]!;
+        const authorization = createServerAuthorizationRepository(
+          supabase.url, supabase.publishableKey, supabase.serviceRoleKey
+        );
+        const snapshot = await authorization.getSnapshot(identity.id, body.videoId, source.id);
+        const policy = new PlaybackPolicy(
+          { async isAssured() { return snapshot.ageAssured; } },
+          { async canWatch() { return snapshot.entitled; } },
+          { async getTerritory() { return snapshot.territory; } }
+        );
+        const viewer = await policy.buildViewerContext({ id: identity.id }, body.videoId);
+        const rights: Rights = {
+          canStream: snapshot.sourceRights.canStream,
+          canDownload: snapshot.sourceRights.canDownload,
+          canStore: snapshot.sourceRights.canStore,
+          reviewedAt: null,
+          territoryAllowlist: snapshot.sourceRights.territoryAllowlist,
+          status: snapshot.sourceRights.approved ? "approved" : "pending"
+        };
+        const decision = policy.authorize(viewer, rights);
+        if (!decision.allowed) return json(res, 403, { error: decision.reason ?? "PLAYBACK_DENIED" });
+        // Validate the configured host boundary, but do not return provider URLs until
+        // a signed delivery adapter is implemented and configured.
+        validateProviderUrl(source.url, allowlist);
+        resolver.resolve({ ...source, rights: { ...source.rights, canStream: false } });
+        return json(res, 503, { error: "SIGNED_DELIVERY_NOT_CONFIGURED" });
+      } catch (error) {
+        if (error instanceof Error && error.message === "REQUEST_BODY_TOO_LARGE") return json(res, 413, { error: "REQUEST_BODY_TOO_LARGE" });
+        if (error instanceof Error && error.message === "INVALID_JSON") return json(res, 400, { error: "INVALID_JSON" });
+        return json(res, 503, { error: "PLAYBACK_AUTHORIZATION_UNAVAILABLE" });
+      }
     }
     return json(res, 404, { error: "NOT_FOUND" });
   });
