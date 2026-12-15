@@ -1,5 +1,6 @@
 import { createApp } from "./http/server.js";
 import { SourceRegistry } from "./services/source-registry.js";
+import { createR2PresignedDeliveryAdapter } from "./adapters/storage/r2-presigned-delivery.js";
 
 const registry = new SourceRegistry();
 // No real media URLs or providers are registered in the public starter repository.
@@ -20,6 +21,21 @@ const providerConfig = {
   ...(process.env.ENTITLEMENT_ISSUER ? { entitlementIssuer: process.env.ENTITLEMENT_ISSUER } : {})
 };
 
-createApp(registry, allowlist, supabase, providerConfig).listen(port, host, () => {
+const r2AccountId = process.env.R2_ACCOUNT_ID;
+const r2Bucket = process.env.R2_BUCKET;
+const r2AccessKeyId = process.env.R2_ACCESS_KEY_ID;
+const r2SecretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
+const r2TtlSeconds = process.env.R2_PLAYBACK_TTL_SECONDS ? Number(process.env.R2_PLAYBACK_TTL_SECONDS) : undefined;
+const delivery = r2AccountId && r2Bucket && r2AccessKeyId && r2SecretAccessKey
+  ? createR2PresignedDeliveryAdapter({
+      accountId: r2AccountId,
+      bucket: r2Bucket,
+      accessKeyId: r2AccessKeyId,
+      secretAccessKey: r2SecretAccessKey,
+      ...(r2TtlSeconds !== undefined ? { ttlSeconds: r2TtlSeconds } : {})
+    })
+  : undefined;
+
+createApp(registry, allowlist, supabase, providerConfig, delivery).listen(port, host, () => {
   process.stdout.write(`OPENXXX listening on http://${host}:${port}\n`);
 });
