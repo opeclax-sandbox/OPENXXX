@@ -66,7 +66,7 @@ export class SupabaseAuthorizationRepository {
         limit: "1"
       }),
       this.adminClient.select<RightsGrantRow>("source_rights_grants", {
-        select: "status,can_stream,can_download,can_store,territory_allowlist,rights_holder,license_reference,evidence_uri,expires_at",
+        select: "status,can_stream,can_download,can_store,territory_allowlist,rights_holder,license_reference,evidence_uri,approved_by,approved_at,expires_at",
         catalog_id: `eq.${catalogId}`,
         status: "eq.approved",
         or: `(expires_at.is.null,expires_at.gt.${now})`,
@@ -81,7 +81,7 @@ export class SupabaseAuthorizationRepository {
     const ageExpiry = age?.expires_at ? Date.parse(age.expires_at) : Number.NaN;
     const rightsExpiry = rights?.expires_at ? Date.parse(rights.expires_at) : null;
     const rightsComplete = Boolean(
-      rights?.rights_holder && rights.license_reference && rights.evidence_uri &&
+      rights?.rights_holder && rights.license_reference && rights.evidence_uri && rights.approved_by && rights.approved_at &&
       (rightsExpiry === null || (Number.isFinite(rightsExpiry) && rightsExpiry > Date.now()))
     );
 
