@@ -109,7 +109,16 @@ reveal.addEventListener("click", () => {
 if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
   setNotice("Supabase Auth chưa được cấu hình trên môi trường này.", "error");
 } else {
-  const storage = remember.checked ? localStorage : sessionStorage;
+  const storage = {
+    getItem: (key) => localStorage.getItem(key) ?? sessionStorage.getItem(key),
+    setItem: (key, value) => {
+      const target = remember.checked ? localStorage : sessionStorage;
+      const other = remember.checked ? sessionStorage : localStorage;
+      other.removeItem(key);
+      target.setItem(key, value);
+    },
+    removeItem: (key) => { localStorage.removeItem(key); sessionStorage.removeItem(key); }
+  };
   const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storage }
   });
@@ -143,6 +152,14 @@ if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
     if (!emailValue || !passwordValue) { setNotice("Nhập email và mật khẩu.", "error"); return; }
     setBusy(true);
     try {
+      if (new URLSearchParams(location.search).get("mode") === "recovery") {
+        const { error } = await supabase.auth.updateUser({ password: passwordValue });
+        if (error) throw error;
+        setNotice("Mật khẩu đã được cập nhật.", "success");
+        history.replaceState({}, "", "/auth");
+        submit.textContent = "ĐĂNG NHẬP";
+        return;
+      }
       const { data, error } = await supabase.auth.signInWithPassword({ email: emailValue, password: passwordValue });
       if (error) throw error;
       const { data: verified, error: verifyError } = await supabase.auth.getUser(data.session?.access_token);
@@ -198,12 +215,7 @@ if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
   if (new URLSearchParams(location.search).get("mode") === "recovery") {
     submit.textContent = "CẬP NHẬT MẬT KHẨU";
     password.autocomplete = "new-password";
-    form.addEventListener("submit", async (event) => {
-      if (submit.textContent !== "CẬP NHẬT MẬT KHẨU") return;
-      event.preventDefault();
-      const { error } = await supabase.auth.updateUser({ password: password.value });
-      setNotice(error ? error.message : "Mật khẩu đã được cập nhật.", error ? "error" : "success");
-    }, { capture: true });
+    password.placeholder = "Nhập mật khẩu mới";
   }
 }
 </script>>
