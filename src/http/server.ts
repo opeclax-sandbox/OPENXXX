@@ -318,7 +318,6 @@ export function createApp(
         if (!snapshot.sourceRights.canStore) {
           return json(res, 403, { error: "MANAGED_STORAGE_RIGHTS_DENIED" });
         }
-        if (!delivery) return json(res, 503, { error: "R2_DELIVERY_NOT_CONFIGURED" });
         const managedMedia = await createServerManagedMediaRepository(
           supabase.url, supabase.publishableKey, supabase.serviceRoleKey
         ).getReadyObject(source.id);
