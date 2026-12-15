@@ -35,7 +35,7 @@ test("requests and caches an AVS OAuth token using a PS384 private-key JWT", asy
       padding: constants.RSA_PKCS1_PSS_PADDING,
       saltLength: constants.RSA_PSS_SALTLEN_DIGEST
     }, Buffer.from(signature!, "base64url")), true);
-    return new Response(JSON.stringify({ access_token: "yta-test-access-token", expires_in: 2700, token_type: "bearer" }), { status: 200 });
+    return new Response(JSON.stringify({ access_token: "yta-test-access-token", expires_in: 2700, token_type: "bearer", scope: "avs:sessions:create" }), { status: 200 });
   }, () => now);
 
   assert.equal(await provider.getAccessToken(), "yta-test-access-token");
