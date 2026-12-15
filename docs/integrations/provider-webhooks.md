@@ -24,6 +24,21 @@ The server generates a random opaque `reference_id`, binds the provider session 
 
 The returned `verificationUrl` opens Yoti's hosted verification flow.
 
+### Yoti AVS sandbox
+
+For test runs, set `YOTI_ENVIRONMENT=sandbox`. The adapter then creates sessions at `https://age.yoti.com/sandbox/api/v1/sessions` and returns the hosted test view at `https://age.yoti.com/sandbox`. Production remains the default unless the environment is explicitly set to `sandbox`.
+
+The AVS sandbox requires a verified Yoti organisation, sandbox service/SDK ID and a short-lived OAuth access token from Yoti Central Authentication with the `avs:sessions:create` scope. The sandbox integration guide describes private-key JWT authentication (PS384) and the OAuth token grant. Store the PEM private key and any token only in the secret manager; never commit them. The current adapter accepts the bearer access token as `YOTI_API_TOKEN`; it does not yet mint or refresh OAuth tokens automatically.
+
+Run the sandbox sequence with a configured public HTTPS webhook:
+1. Create an 18+ `OVER` session.
+2. Use the sandbox UI or response-config API to simulate a passing result.
+3. Verify the webhook signature, stored session ID and opaque reference ID.
+4. Repeat with a failing result, duplicate notification and expired session.
+5. Confirm only a verified sandbox outcome changes the test database and that no sandbox result is treated as production evidence.
+
+Yoti sandbox responses are mocked and do not perform real age checks. A real webhook delivery test is still pending until the Yoti sandbox account, credentials and public notification endpoint are configured.
+
 ### Yoti notification
 
 ```http
