@@ -20,10 +20,6 @@ concurrency:
 
 jobs:
   request-auto-merge:
-    if: >-
-      github.event_name == 'check_suite' ||
-      github.event_name == 'pull_request_review' ||
-      github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Check release gates and request native GitHub auto-merge
@@ -36,31 +32,31 @@ jobs:
           set -euo pipefail
 
           if [[ -z "${PR_NUMBER}" || "${PR_NUMBER}" == "null" ]]; then
-            echo "No associated pull request; refusing to merge."
-            exit 1
+            echo "No associated pull request; safely skipping."
+            exit 0
           fi
 
           pr="$(gh pr view "${PR_NUMBER}" --json isDraft,baseRefName,headRefName,reviewDecision,labels)"
-          jq -e '
+          if ! jq -e '
             .isDraft == false and
             .baseRefName == "main" and
             (.headRefName | startswith("feature/")) and
             .reviewDecision == "APPROVED" and
             ([.labels[].name] | index("release-ready") != null) and
             ([.labels[].name] | index("automerge") != null)
-          ' <<<"${pr}" >/dev/null || {
-            echo "Release gates not satisfied: require non-draft feature/* -> main, approved review, and both release-ready + automerge labels."
-            exit 1
-          }
+          ' <<<"${pr}" >/dev/null; then
+            echo "Release gates are not all satisfied; safely skipping without requesting a merge."
+            exit 0
+          fi
 
           checks="$(gh pr checks "${PR_NUMBER}" --json name,state)"
-          jq -e '
+          if ! jq -e '
             all(.[]; .state == "SUCCESS") and
             any(.[]; .name == "verify" and .state == "SUCCESS") and
             any(.[]; .name == "local-stack" and .state == "SUCCESS")
-          ' <<<"${checks}" >/dev/null || {
-            echo "Required checks are missing, pending, or unsuccessful. Refusing to request auto-merge."
-            exit 1
-          }
+          ' <<<"${checks}" >/dev/null; then
+            echo "Required checks are missing, pending, or unsuccessful; safely skipping."
+            exit 0
+          fi
 
           gh pr merge "${PR_NUMBER}" --auto --squash
