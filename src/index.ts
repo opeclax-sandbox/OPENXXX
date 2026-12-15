@@ -18,7 +18,13 @@ const providerConfig = {
   ...(process.env.AGE_ASSURANCE_WEBHOOK_SECRET ? { ageAssuranceSecret: process.env.AGE_ASSURANCE_WEBHOOK_SECRET } : {}),
   ...(process.env.ENTITLEMENT_WEBHOOK_SECRET ? { entitlementSecret: process.env.ENTITLEMENT_WEBHOOK_SECRET } : {}),
   ...(process.env.AGE_ASSURANCE_PROVIDER ? { ageAssuranceProvider: process.env.AGE_ASSURANCE_PROVIDER } : {}),
-  ...(process.env.ENTITLEMENT_ISSUER ? { entitlementIssuer: process.env.ENTITLEMENT_ISSUER } : {})
+  ...(process.env.ENTITLEMENT_ISSUER ? { entitlementIssuer: process.env.ENTITLEMENT_ISSUER } : {}),
+  ...(process.env.YOTI_API_TOKEN ? { yotiApiToken: process.env.YOTI_API_TOKEN } : {}),
+  ...(process.env.YOTI_SDK_ID ? { yotiSdkId: process.env.YOTI_SDK_ID } : {}),
+  ...(process.env.YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM ? { yotiPublicKeyPem: process.env.YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM.replace(/\\n/g, "\n") } : {}),
+  ...(process.env.YOTI_NOTIFICATION_URL ? { yotiNotificationUrl: process.env.YOTI_NOTIFICATION_URL } : {}),
+  ...(process.env.AGE_ASSURANCE_VALIDITY_DAYS ? { ageAssuranceValidityDays: Number(process.env.AGE_ASSURANCE_VALIDITY_DAYS) } : {}),
+  ...(process.env.TRUST_CLOUDFLARE_COUNTRY_HEADER === "true" ? { trustCloudflareCountryHeader: true } : {})
 };
 
 const r2AccountId = process.env.R2_ACCOUNT_ID;
