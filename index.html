@@ -486,7 +486,6 @@ async function openVideo(slug){
  detailEl.querySelector(".bc .cur").textContent=v.title;
  detailEl.querySelector(".bc").querySelector("a").onclick=e=>{e.preventDefault();location.hash=""};
  el("playerStatus").textContent=v.video_sources.length?"Nguồn phát đã được duyệt.":"Nguồn phát chưa được duyệt hoặc chưa cấu hình.";
- if(currentUser){const saved=Number(localStorage.getItem("hxx_progress_"+currentUser.id+"_"+v.id)||0);if(saved>10)player.addEventListener("loadedmetadata",()=>{if(player.duration>saved)player.currentTime=saved},{once:true});}
  if(v.video_sources.length)playSource(v.video_sources[0]);else stopPlayer();
  el("playerStatus").textContent=v.has_playback?"Nguồn phát đã qua duyệt quyền.":"Nguồn phát chưa được duyệt hoặc chưa cấu hình. Video này chỉ hiển thị thông tin.";
  player.controls=!!v.has_playback;
@@ -561,7 +560,7 @@ async function loadSyncStatus(){
 async function syncAllTelegramHubVideos(){
  if(!isAdminUser()||syncRunning)return;
  syncRunning=true;el("syncRun").disabled=true;el("syncRefresh").disabled=true;
- let offset=0,jobId=null,batches=0,total=null,fetched=0,staged=0,duplicates=0,rejected=0;
+ let offset=0,jobId=null,batches=0,total=null,fetched=0,staged=0,duplicates=0,rejected=0,exhausted=false;
  const limit=100,maxBatches=500;
  try{
   syncMessage("Đang kết nối Telegram Hub…");
@@ -573,21 +572,29 @@ async function syncAllTelegramHubVideos(){
    const rows=hubRows(payload);
    if(!Array.isArray(rows))throw new Error("Telegram Hub trả về định dạng danh sách không hợp lệ.");
    const reportedTotal=hubTotal(payload);if(reportedTotal!==null)total=reportedTotal;
-   if(!rows.length){if(jobId)await hxxAdminRequest("POST",{action:"complete",job_id:jobId});break}
+   if(!rows.length){
+    if(explicitMore===true)throw new Error("Telegram Hub báo còn dữ liệu nhưng trả về trang rỗng; dừng để tránh kết thúc phân trang sai.");
+    if(jobId)await hxxAdminRequest("POST",{action:"complete",job_id:jobId});
+    exhausted=true;break;
+   }
    const explicitMore=payload?.has_more??payload?.hasMore??payload?.pagination?.has_more??payload?.pagination?.hasMore??payload?.meta?.has_more;
    const hasMore=typeof explicitMore==="boolean"?explicitMore:(total!==null?offset+rows.length<total:rows.length===limit);
    const result=await hxxAdminRequest("POST",{items:rows,offset,has_more:hasMore,total,job_id:jobId});
    jobId=result.job_id||jobId;
    fetched+=Number(result.fetched||0);staged+=Number(result.staged||0);duplicates+=Number(result.duplicates||0);rejected+=Number(result.rejected||0);
-   batches++;offset=Number(result.next_offset??(offset+rows.length));
+   batches++;
+   const nextOffset=Number(result.next_offset??(offset+rows.length));
+   if(!Number.isSafeInteger(nextOffset)||nextOffset<=offset)throw new Error("Telegram Hub trả next_offset không hợp lệ; đã dừng để tránh lặp trang.");
+   if(hasMore&&nextOffset<offset+rows.length)throw new Error("next_offset lùi về trước cuối trang hiện tại; đã dừng để tránh bỏ sót dữ liệu.");
+   offset=nextOffset;
    syncMessage("Đã quét "+fetched.toLocaleString("vi-VN")+" video · lô "+batches+(total!==null?" / dự kiến "+total.toLocaleString("vi-VN"):"")+".");
    el("syncFetched").textContent=fetched.toLocaleString("vi-VN");
    el("syncStaged").textContent=staged.toLocaleString("vi-VN");
    el("syncDuplicates").textContent=duplicates.toLocaleString("vi-VN");
    el("syncErrors").textContent=rejected.toLocaleString("vi-VN");
-   if(!hasMore)break;
+   if(!hasMore){exhausted=true;break;}
   }
-  if(batches>=maxBatches)throw new Error("Đã chạm giới hạn an toàn 500 lô. Có thể chạy lại để tiếp tục từ lần đồng bộ mới.");
+  if(batches>=maxBatches&&!exhausted)throw new Error("Đã chạm giới hạn an toàn 500 lô. Có thể chạy lại sau khi kiểm tra trạng thái đồng bộ.");
   await loadSyncStatus();
   syncMessage("Hoàn tất đồng bộ: "+fetched.toLocaleString("vi-VN")+" đã quét, "+staged.toLocaleString("vi-VN")+" mới, "+duplicates.toLocaleString("vi-VN")+" trùng, "+rejected.toLocaleString("vi-VN")+" lỗi. Video vẫn chờ duyệt quyền trước khi công khai.");
  }catch(error){
@@ -683,8 +690,6 @@ function setZoom(on){if(on){if(pl.requestFullscreen&&document.fullscreenEnabled)
 zb.onclick=e=>{e.stopPropagation();setZoom(!isZoom())};pl.addEventListener("dblclick",()=>setZoom(!isZoom()));document.addEventListener("fullscreenchange",upd);
 addEventListener("keydown",e=>{if(detailEl.hidden||/INPUT|TEXTAREA/.test(e.target.tagName))return;if(e.key==="f"||e.key==="F")setZoom(!isZoom());if(e.key==="Escape"&&overlay)overlayOff()});
 addEventListener("hashchange",route);
-db.auth.onAuthStateChange((_event,session)=>{currentUser=session?.user||null;renderUser()});
-(async()=>{await refreshSession();await loadCategories();await loadVideos();setupSearch();route()})();
 db.auth.onAuthStateChange((_event,session)=>{currentUser=session?.user||null;renderUser();if(location.hash==="#admin")route()});
 (async()=>{await refreshSession();await loadEditorialContent();await loadCategories();await loadVideos();setupSearch();route()})();
 </script>
