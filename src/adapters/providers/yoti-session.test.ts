@@ -21,7 +21,7 @@ test("creates an OVER 18 production session with opaque reference", async () => 
   assert.equal(requestBody?.type, "OVER");
   assert.equal((requestBody?.age_estimation as { threshold: number }).threshold, 18);
   assert.equal(requestBody?.reference_id, "00000000-0000-4000-8000-000000000001");
-  assert.match(result.userUrl, /^https:\/\/age\.yoti\.com\?sessionId=/);
+  assert.match(result.userUrl, /^https:\/\/age\.yoti\.com\/\?sessionId=/);
 });
 
 test("routes sandbox sessions to the AVS sandbox API and hosted sandbox view", async () => {
