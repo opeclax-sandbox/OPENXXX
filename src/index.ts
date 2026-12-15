@@ -2,6 +2,7 @@ import { createApp } from "./http/server.js";
 import { SourceRegistry } from "./services/source-registry.js";
 import { createR2PresignedDeliveryAdapter } from "./adapters/storage/r2-presigned-delivery.js";
 import { createR2HlsGateway } from "./adapters/storage/r2-hls-gateway.js";
+import { MuxPlaybackSigner } from "./adapters/providers/mux-playback-signer.js";
 
 const registry = new SourceRegistry();
 // No real media URLs or providers are registered in the public starter repository.
@@ -58,6 +59,18 @@ const hlsDelivery = r2AccountId && r2Bucket && r2AccessKeyId && r2SecretAccessKe
     })
   : undefined;
 
-createApp(registry, allowlist, supabase, providerConfig, delivery, hlsDelivery).listen(port, host, () => {
+const muxKeyId = process.env.MUX_SIGNING_KEY_ID;
+const muxPrivateKey = process.env.MUX_PRIVATE_KEY_PEM;
+const muxTtlSeconds = process.env.MUX_PLAYBACK_TTL_SECONDS ? Number(process.env.MUX_PLAYBACK_TTL_SECONDS) : undefined;
+const muxSigner = muxKeyId && muxPrivateKey
+  ? new MuxPlaybackSigner({
+      signingKeyId: muxKeyId,
+      privateKeyPem: muxPrivateKey.replace(/\\n/g, "\n"),
+      ...(muxTtlSeconds !== undefined ? { ttlSeconds: muxTtlSeconds } : {}),
+      ...(process.env.MUX_PLAYBACK_RESTRICTION_ID ? { playbackRestrictionId: process.env.MUX_PLAYBACK_RESTRICTION_ID } : {})
+    })
+  : undefined;
+
+createApp(registry, allowlist, supabase, providerConfig, delivery, hlsDelivery, muxSigner).listen(port, host, () => {
   process.stdout.write(`OPENXXX listening on http://${host}:${port}\n`);
 });
