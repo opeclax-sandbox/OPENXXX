@@ -41,7 +41,6 @@ const providerConfig = {
   ...(process.env.YOTI_NOTIFICATION_URL ? { yotiNotificationUrl: process.env.YOTI_NOTIFICATION_URL } : {}),
   ...(process.env.AGE_ASSURANCE_VALIDITY_DAYS ? { ageAssuranceValidityDays: Number(process.env.AGE_ASSURANCE_VALIDITY_DAYS) } : {}),
   ...(process.env.TRUST_CLOUDFLARE_COUNTRY_HEADER === "true" ? { trustCloudflareCountryHeader: true } : {}),
-  ...(process.env.YOTI_OAUTH_DIAGNOSTIC_TOKEN ? { yotiOAuthDiagnosticToken: process.env.YOTI_OAUTH_DIAGNOSTIC_TOKEN } : {})
 };
 
 const r2AccountId = process.env.R2_ACCOUNT_ID;
@@ -89,4 +88,15 @@ const playbackCorsOrigins = (process.env.PLAYBACK_CORS_ORIGINS ?? "").split(",")
 
 createApp(registry, allowlist, supabase, providerConfig, delivery, hlsDelivery, muxSigner, playbackCorsOrigins).listen(port, host, () => {
   process.stdout.write(`OPENXXX listening on http://${host}:${port}\n`);
+  if (process.env.YOTI_OAUTH_DIAGNOSTIC_ONCE === "true") {
+    if (process.env.YOTI_ENVIRONMENT !== "sandbox" || !yotiOAuth) {
+      process.stderr.write("YOTI_OAUTH_DIAGNOSTIC result=not_configured\n");
+    } else {
+      void yotiOAuth.getAccessToken().then(() => {
+        process.stdout.write("YOTI_OAUTH_DIAGNOSTIC result=oauth_token_acquired environment=sandbox\n");
+      }).catch(() => {
+        process.stderr.write("YOTI_OAUTH_DIAGNOSTIC result=oauth_token_failed environment=sandbox\n");
+      });
+    }
+  }
 });
