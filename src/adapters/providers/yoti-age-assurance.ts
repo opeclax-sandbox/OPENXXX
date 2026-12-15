@@ -49,7 +49,7 @@ export function verifyYotiNotification(
       "sha256",
       Buffer.from(canonical, "utf8"),
       {
-        key: publicKeyPem as KeyLike,
+        key: publicKeyPem,
         padding: constants.RSA_PKCS1_PSS_PADDING,
         saltLength: constants.RSA_PSS_SALTLEN_AUTO
       },
