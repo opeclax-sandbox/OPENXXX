@@ -58,25 +58,20 @@ test("issues scoped expiring tokens and rewrites nested manifest references", as
   await assert.rejects(() => gateway.getObject(token), /HLS_TOKEN_EXPIRED_OR_INVALID/);
 });
 
-test("forwards HTTP range to R2 for segment byte-range requests", async () => {
+test("forwards HTTP range to R2 for signed segment byte-range requests", async () => {
   let observed: string | undefined;
   const reader: HlsObjectReader = {
     async getObject(_bucket, key, range) {
       observed = range;
+      if (key.endsWith("master.m3u8")) return { body: Buffer.from("#EXTM3U\\npart.m4s\\n") };
       return { body: new Uint8Array([1, 2]), contentLength: 2, contentRange: "bytes 0-1/8" };
     }
   };
   const gateway = new R2HlsGateway(config, reader);
-  const token = gateway.createManifestUrl("assets/movie/master.m3u8", "viewer-2").url.split("/").pop()!;
-  const child = rewriteHlsManifest("#EXTM3U\npart.m4s\n", "assets/movie/master.m3u8", "assets/movie/",
-    (key) => key).split("\n")[1]!;
-  assert.equal(child, "assets/movie/part.m4s");
-  const cap = (gateway as unknown as { issue(payload: unknown): string }).issue({
-    v: 1, objectKey: child, rootPrefix: "assets/movie/", viewerId: "viewer-2",
-    exp: Math.floor(Date.now() / 1000) + 300
-  });
-  const result = await gateway.getObject(cap, "bytes=0-1");
+  const rootToken = gateway.createManifestUrl("assets/movie/master.m3u8", "viewer-2").url.split("/").pop()!;
+  const manifest = await gateway.getObject(rootToken);
+  const childToken = manifest.manifest!.split("\\n").find((line) => line.startsWith("/v1/managed/hls/"))!.split("/").pop()!;
+  const result = await gateway.getObject(childToken, "bytes=0-1");
   assert.equal(observed, "bytes=0-1");
   assert.equal(result.contentRange, "bytes 0-1/8");
-  assert.ok(token);
 });
