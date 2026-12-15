@@ -32,7 +32,7 @@ export class ManagedIngestionWorker {
     if (!rights.canDownload) return "DOWNLOAD_RIGHT_NOT_GRANTED";
     if (!rights.canStore) return "STORAGE_RIGHT_NOT_GRANTED";
     if (!rights.evidenceUrl || !rights.licenseReference || !rights.rightsHolder) return "RIGHTS_EVIDENCE_INCOMPLETE";
-    if (rights.expiresAt && Date.parse(rights.expiresAt) <= Date.now()) return "RIGHTS_EXPIRED";
+    if (rights.expiresAt) {\n      const expiry = Date.parse(rights.expiresAt);\n      if (!Number.isFinite(expiry) || expiry <= Date.now()) return "RIGHTS_EXPIRED";\n    }
     if (!rights.performerAgeVerified || !rights.performerConsentVerified) return "PERFORMER_VERIFICATION_INCOMPLETE";
     return null;
   }
