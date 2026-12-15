@@ -344,6 +344,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const tabs=["Mới nhất","Thịnh hành","Phổ biến"];
 const sorts=["Ngày phát hành","Cập nhật gần đây"];
 let videos=[],currentUser=null,currentVideo=null,hls=null,authMode="login",lastFocus=null,lastSavedAt=0;
+let syncRunning=false;
 const CATALOG_PAGE_SIZE=24;
 let catalogPage=0,catalogQuery="",catalogCategory="",catalogTotal=0,catalogCategoriesLoaded=false,searchTimer=null;
 const homeEl=el("home"),detailEl=el("detail"),modal=el("modal"),form=el("authForm"),msg=el("msg"),player=el("videoPlayer");
@@ -395,7 +396,6 @@ async function loadVideos(){
   const rows=Array.isArray(data)?data:[];
   catalogTotal=Number(rows[0]?.total_count||0);
   videos=rows.map((v,i)=>{
-   const playback=String(v.playback_url||"");
    const rightsStatus=String(v.rights_status||"");
    const hasPlayback=rightsStatus==="approved_stream";
    const playback=hasPlayback
@@ -437,36 +437,12 @@ function renderPagination(){
  root.innerHTML=buttons.join("");
  root.onclick=e=>{
   const button=e.target.closest("button[data-page]");if(!button)return;
-  catalogPage=Number(button.dataset.page)||0;
+  const nextPage=Number(button.dataset.page);
+  if(!Number.isInteger(nextPage)||nextPage<0||nextPage>=totalPages)return;
+  catalogPage=nextPage;
   loadVideos();
   window.scrollTo({top:0,behavior:"smooth"});
  };
-}
-function renderPagination(){
- const root=el("pagi"),nav=root.parentElement,totalPages=Math.ceil(catalogTotal/CATALOG_PAGE_SIZE);
- nav.hidden=totalPages<=1;
- if(totalPages<=1){root.innerHTML="";return}
- const first=Math.max(0,Math.min(catalogPage-2,totalPages-5));
- const last=Math.min(totalPages,first+5);
- const buttons=[];
- if(catalogPage>0)buttons.push('<button type="button" data-page="'+(catalogPage-1)+'" aria-label="Trang trước">‹</button>');
- for(let page=first;page<last;page++)buttons.push('<button type="button" data-page="'+page+'" class="'+(page===catalogPage?'on':'')+'" aria-current="'+(page===catalogPage?'page':'false')+'">'+(page+1)+'</button>');
- if(catalogPage+1<totalPages)buttons.push('<button type="button" data-page="'+(catalogPage+1)+'" aria-label="Trang sau">›</button>');
- root.innerHTML=buttons.join("");
- root.onclick=e=>{
-  const button=e.target.closest("button[data-page]");if(!button)return;
-  catalogPage=Number(button.dataset.page)||0;
-  loadVideos();
-  window.scrollTo({top:0,behavior:"smooth"});
- };
-}
-function renderPagination(){
- const nav=el("pagi");if(!videos.length){nav.innerHTML="";return}
- const prev=pageOffset>0?'<button type="button" data-page="prev">‹ Trang trước</button>':"";
- const next=hasMoreVideos?'<button type="button" data-page="next">Trang sau ›</button>':"";
- const more=hasMoreVideos?'<button type="button" data-page="more">＋ Tải thêm</button>':"";
- nav.innerHTML='<div class="page-controls"><span class="note">Đã tải '+videos.length+' video</span>'+prev+next+more+'</div>';
- nav.onclick=e=>{const b=e.target.closest("button[data-page]");if(!b)return;const action=b.dataset.page;if(action==="prev")loadVideos({offset:Math.max(0,pageOffset-videoPageSize)});if(action==="next")loadVideos({offset:pageOffset+videoPageSize});if(action==="more")loadVideos({offset:loadedThrough,append:true})};
 }
 function formatViews(n){return n?new Intl.NumberFormat("vi-VN",{notation:n>=10000?"compact":"standard",maximumFractionDigits:1}).format(n)+" lượt xem":"Chưa có lượt xem"}
 function card(v){
