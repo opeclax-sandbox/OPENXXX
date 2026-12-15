@@ -13,6 +13,7 @@ import {
   normalizeAgeAssuranceEvent, normalizeEntitlementEvent, verifyProviderSignature
 } from "../adapters/providers/signed-webhook.js";
 import { createYotiAgeSession } from "../adapters/providers/yoti-session.js";
+import type { MuxPlaybackSigner } from "../adapters/providers/mux-playback-signer.js";
 import { normalizeYotiNotification, verifyYotiNotification } from "../adapters/providers/yoti-age-assurance.js";
 import type { Rights } from "../domain/types.js";
 import { CatalogAggregator } from "../services/catalog-aggregator.js";
@@ -67,7 +68,8 @@ export function createApp(
   supabase?: SupabaseRuntimeConfig,
   providerConfig: ProviderWebhookRuntimeConfig = {},
   delivery?: R2PresignedDeliveryAdapter,
-  hlsDelivery?: R2HlsGateway
+  hlsDelivery?: R2HlsGateway,
+  muxSigner?: MuxPlaybackSigner
 ) {
   const catalog = new CatalogAggregator(registry);
 
@@ -312,7 +314,19 @@ export function createApp(
           return json(res, 400, { error: "INVALID_DELIVERY_MODE" });
         }
         if (deliveryMode === "direct") {
-          validateProviderUrl(source.url, allowlist);
+          const providerUrl = validateProviderUrl(source.url, allowlist);
+          if (providerUrl.hostname === "stream.mux.com" && muxSigner) {
+            const signed = muxSigner.signPlaybackUrl(providerUrl.toString());
+            return json(res, 200, {
+              mode: "direct",
+              videoId: body.videoId,
+              sourceId: source.id,
+              provider: signed.provider,
+              protocol: "hls",
+              playbackUrl: signed.url,
+              expiresAt: signed.expiresAt
+            });
+          }
           return json(res, 503, { error: "DIRECT_SIGNED_DELIVERY_NOT_CONFIGURED" });
         }
         if (!snapshot.sourceRights.canStore) {
