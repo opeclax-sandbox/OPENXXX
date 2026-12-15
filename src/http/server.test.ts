@@ -53,3 +53,33 @@ test("HLS segment responses terminate when the upstream body errors or closes ea
     });
   }
 });
+
+
+test("Yoti OAuth diagnostic is authenticated and never returns the access token", async () => {
+  let calls = 0;
+  const server = createApp(new SourceRegistry(), [], undefined, {
+    yotiEnvironment: "sandbox",
+    yotiSdkId: "1234567890abcdef",
+    yotiOAuthDiagnosticToken: "diagnostic-secret",
+    async yotiGetAccessToken() { calls++; return "do-not-return-this-token"; }
+  });
+  server.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const endpoint = `http://127.0.0.1:${address.port}/internal/yoti/oauth-check`;
+    const denied = await fetch(endpoint, { method: "POST" });
+    assert.equal(denied.status, 401);
+    assert.equal(calls, 0);
+    const accepted = await fetch(endpoint, { method: "POST", headers: { authorization: "Bearer diagnostic-secret" } });
+    assert.equal(accepted.status, 200);
+    const body = await accepted.json() as Record<string, unknown>;
+    assert.deepEqual(body, { ok: true, provider: "yoti", environment: "sandbox", check: "oauth_token_acquired" });
+    assert.equal(JSON.stringify(body).includes("do-not-return-this-token"), false);
+    assert.equal(calls, 1);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
