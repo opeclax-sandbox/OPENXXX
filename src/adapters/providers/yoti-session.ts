@@ -1,7 +1,10 @@
+export type YotiEnvironment = "production" | "sandbox";
+
 export interface YotiAgeSessionConfig {
   apiToken: string;
   sdkId: string;
   notificationUrl: string;
+  environment?: YotiEnvironment;
   ttlSeconds?: number;
 }
 
@@ -12,12 +15,25 @@ export interface YotiAgeSession {
   userUrl: string;
 }
 
+const ENDPOINTS: Record<YotiEnvironment, { sessions: string; userView: string }> = {
+  production: {
+    sessions: "https://age.yoti.com/api/v1/sessions",
+    userView: "https://age.yoti.com"
+  },
+  sandbox: {
+    sessions: "https://age.yoti.com/sandbox/api/v1/sessions",
+    userView: "https://age.yoti.com/sandbox"
+  }
+};
+
 export async function createYotiAgeSession(
   config: YotiAgeSessionConfig,
   referenceId: string,
   fetcher: typeof fetch = fetch
 ): Promise<YotiAgeSession> {
-  if (!config.apiToken || !/^[a-zA-Z0-9_-]{14,40}$/.test(config.sdkId)) {
+  const environment = config.environment ?? "production";
+  if (!config.apiToken || !/^[a-zA-Z0-9_-]{14,40}$/.test(config.sdkId) ||
+      !(environment in ENDPOINTS)) {
     throw new Error("YOTI_CONFIGURATION_INVALID");
   }
   const notification = new URL(config.notificationUrl);
@@ -26,7 +42,8 @@ export async function createYotiAgeSession(
   const ttl = config.ttlSeconds ?? 900;
   if (!Number.isInteger(ttl) || ttl < 60 || ttl > 86_400) throw new Error("YOTI_SESSION_TTL_INVALID");
 
-  const response = await fetcher("https://age.yoti.com/api/v1/sessions", {
+  const endpoint = ENDPOINTS[environment];
+  const response = await fetcher(endpoint.sessions, {
     method: "POST",
     headers: {
       authorization: `Bearer ${config.apiToken}`,
@@ -53,10 +70,13 @@ export async function createYotiAgeSession(
       !Number.isFinite(Date.parse(payload.expires_at))) {
     throw new Error("YOTI_SESSION_RESPONSE_INVALID");
   }
+  const userUrl = new URL(endpoint.userView);
+  userUrl.searchParams.set("sessionId", payload.id);
+  userUrl.searchParams.set("sdkId", config.sdkId);
   return {
     sessionId: payload.id,
     referenceId,
     expiresAt: payload.expires_at,
-    userUrl: `https://age.yoti.com?sessionId=${encodeURIComponent(payload.id)}&sdkId=${encodeURIComponent(config.sdkId)}`
+    userUrl: userUrl.toString()
   };
 }
