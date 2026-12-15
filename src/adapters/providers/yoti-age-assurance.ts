@@ -1,7 +1,6 @@
 import {
   constants,
   verify as cryptoVerify,
-  type KeyLike
 } from "node:crypto";
 import type { AgeAssuranceEvent } from "./signed-webhook.js";
 
@@ -24,7 +23,8 @@ export interface YotiSessionContext {
   viewerId: string;
   countryCode: string;
   verificationType: "OVER";
-  threshold: 18;
+  threshold: number;
+  providerExpiresAt: string;
 }
 
 export function verifyYotiNotification(
