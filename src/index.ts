@@ -1,6 +1,7 @@
 import { createApp } from "./http/server.js";
 import { SourceRegistry } from "./services/source-registry.js";
 import { createR2PresignedDeliveryAdapter } from "./adapters/storage/r2-presigned-delivery.js";
+import { createR2HlsGateway } from "./adapters/storage/r2-hls-gateway.js";
 
 const registry = new SourceRegistry();
 // No real media URLs or providers are registered in the public starter repository.
@@ -42,7 +43,20 @@ const delivery = r2AccountId && r2Bucket && r2AccessKeyId && r2SecretAccessKey
       ...(r2TtlSeconds !== undefined ? { ttlSeconds: r2TtlSeconds } : {})
     })
   : undefined;
+const hlsTokenSecret = process.env.R2_HLS_TOKEN_SECRET;
+const apiPublicBaseUrl = process.env.API_PUBLIC_BASE_URL;
+const hlsDelivery = r2AccountId && r2Bucket && r2AccessKeyId && r2SecretAccessKey && hlsTokenSecret && apiPublicBaseUrl
+  ? createR2HlsGateway({
+      accountId: r2AccountId,
+      bucket: r2Bucket,
+      accessKeyId: r2AccessKeyId,
+      secretAccessKey: r2SecretAccessKey,
+      tokenSecret: hlsTokenSecret,
+      publicBaseUrl: apiPublicBaseUrl,
+      ...(r2TtlSeconds !== undefined ? { ttlSeconds: Math.max(60, Math.min(3600, r2TtlSeconds)) } : {})
+    })
+  : undefined;
 
-createApp(registry, allowlist, supabase, providerConfig, delivery).listen(port, host, () => {
+createApp(registry, allowlist, supabase, providerConfig, delivery, hlsDelivery).listen(port, host, () => {
   process.stdout.write(`OPENXXX listening on http://${host}:${port}\n`);
 });
