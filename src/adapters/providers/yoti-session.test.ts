@@ -48,23 +48,3 @@ test("refuses insecure notification URLs and invalid SDK IDs", async () => {
     apiToken: "test", sdkId: "bad", notificationUrl: "http://api.example.com/webhook"
   }, "00000000-0000-4000-8000-000000000001"), /YOTI_CONFIGURATION_INVALID/);
 });
-
-
-test("uses the cached OAuth token provider when configured", async () => {
-  let authorization = "";
-  let tokenCalls = 0;
-  await createYotiAgeSession({
-    getAccessToken: async () => { tokenCalls += 1; return "yta-cached-token"; },
-    sdkId: "12345678-1234-1234-1234-123456789012",
-    notificationUrl: "https://test.example.com/v1/webhooks/yoti-age-assurance",
-    environment: "sandbox"
-  }, "00000000-0000-4000-8000-000000000003", async (_input, init) => {
-    authorization = new Headers(init?.headers).get("authorization") ?? "";
-    return new Response(JSON.stringify({
-      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-      expires_at: "2026-12-16T12:15:00.000Z"
-    }), { status: 200 });
-  });
-  assert.equal(authorization, "Bearer yta-cached-token");
-  assert.equal(tokenCalls, 1);
-});

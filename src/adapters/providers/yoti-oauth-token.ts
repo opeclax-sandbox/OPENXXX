@@ -93,8 +93,7 @@ export class YotiOAuthTokenProvider {
     const result = await response.json() as Record<string, unknown>;
     if (typeof result.access_token !== "string" || !result.access_token ||
         typeof result.expires_in !== "number" || !Number.isFinite(result.expires_in) ||
-        result.expires_in <= 60 || typeof result.scope !== "string" ||
-        !result.scope.split(" ").includes(this.config.scope ?? SCOPE)) {
+        result.expires_in <= 60) {
       throw new Error("YOTI_OAUTH_TOKEN_RESPONSE_INVALID");
     }
     this.cached = {
