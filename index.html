@@ -572,12 +572,12 @@ async function syncAllTelegramHubVideos(){
    const rows=hubRows(payload);
    if(!Array.isArray(rows))throw new Error("Telegram Hub trả về định dạng danh sách không hợp lệ.");
    const reportedTotal=hubTotal(payload);if(reportedTotal!==null)total=reportedTotal;
+   const explicitMore=payload?.has_more??payload?.hasMore??payload?.pagination?.has_more??payload?.pagination?.hasMore??payload?.meta?.has_more;
    if(!rows.length){
     if(explicitMore===true)throw new Error("Telegram Hub báo còn dữ liệu nhưng trả về trang rỗng; dừng để tránh kết thúc phân trang sai.");
     if(jobId)await hxxAdminRequest("POST",{action:"complete",job_id:jobId});
     exhausted=true;break;
    }
-   const explicitMore=payload?.has_more??payload?.hasMore??payload?.pagination?.has_more??payload?.pagination?.hasMore??payload?.meta?.has_more;
    const hasMore=typeof explicitMore==="boolean"?explicitMore:(total!==null?offset+rows.length<total:rows.length===limit);
    const result=await hxxAdminRequest("POST",{items:rows,offset,has_more:hasMore,total,job_id:jobId});
    jobId=result.job_id||jobId;
