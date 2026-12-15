@@ -90,6 +90,44 @@ create table if not exists public.source_rights_grants (
 create index if not exists source_rights_grants_catalog_idx
   on public.source_rights_grants (catalog_id, status, expires_at desc);
 
+-- Stable provider identities make webhook upserts deterministic.
+create unique index if not exists viewer_age_assurance_provider_viewer_uidx
+  on public.viewer_age_assurance (viewer_id, provider);
+
+create unique index if not exists viewer_entitlements_identity_uidx
+  on public.viewer_entitlements (viewer_id, content_id, entitlement_code, issuer);
+
+-- Store event metadata only (never raw provider payloads) for replay/audit tracking.
+create table if not exists public.provider_webhook_events (
+  provider text not null check (length(trim(provider)) > 0),
+  event_id text not null check (length(trim(event_id)) > 0),
+  event_type text not null check (event_type in ('age_assurance', 'entitlement')),
+  payload_hash text not null check (payload_hash ~ '^[a-f0-9]{64}
+alter table public.viewer_age_assurance enable row level security;
+alter table public.viewer_entitlements enable row level security;
+alter table public.source_rights_grants enable row level security;
+alter table public.provider_webhook_events enable row level security;
+
+revoke all on table public.viewer_age_assurance from public, anon, authenticated;
+revoke all on table public.viewer_entitlements from public, anon, authenticated;
+revoke all on table public.source_rights_grants from public, anon, authenticated;
+revoke all on table public.provider_webhook_events from public, anon, authenticated;
+
+grant select, insert, update, delete on table public.viewer_age_assurance to service_role;
+grant select, insert, update, delete on table public.viewer_entitlements to service_role;
+grant select, insert, update, delete on table public.source_rights_grants to service_role;
+grant select, insert, update, delete on table public.provider_webhook_events to service_role;
+
+commit;
+),
+  occurred_at timestamptz not null,
+  received_at timestamptz not null default now(),
+  primary key (provider, event_id)
+);
+
+create index if not exists provider_webhook_events_received_idx
+  on public.provider_webhook_events (received_at desc);
+
 alter table public.viewer_age_assurance enable row level security;
 alter table public.viewer_entitlements enable row level security;
 alter table public.source_rights_grants enable row level security;
