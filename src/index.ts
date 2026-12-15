@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createApp } from "./http/server.js";
 import { SourceRegistry } from "./services/source-registry.js";
 import { createR2PresignedDeliveryAdapter } from "./adapters/storage/r2-presigned-delivery.js";
@@ -17,7 +18,11 @@ const supabase = supabaseUrl && supabasePublishableKey
   ? { url: supabaseUrl, publishableKey: supabasePublishableKey, ...(serviceRoleKey ? { serviceRoleKey } : {}) }
   : undefined;
 
-const yotiPrivateKeyPem = process.env.YOTI_PRIVATE_KEY_PEM;
+// Prefer Yoti documented key inputs: inline PEM (YOTI_KEY) or a mounted PEM file.
+// Keep YOTI_PRIVATE_KEY_PEM as a backwards-compatible alias for existing deployments.
+const yotiPrivateKeyPem = process.env.YOTI_KEY?.trim()
+  || (process.env.YOTI_KEY_FILE_PATH ? readFileSync(process.env.YOTI_KEY_FILE_PATH, "utf8") : undefined)
+  || process.env.YOTI_PRIVATE_KEY_PEM;
 const yotiSdkId = process.env.YOTI_SDK_ID;
 const yotiOAuth = yotiPrivateKeyPem && yotiSdkId
   ? new YotiOAuthTokenProvider({ sdkId: yotiSdkId, privateKeyPem: yotiPrivateKeyPem.replace(/\\n/g, "\n") })
