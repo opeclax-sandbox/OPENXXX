@@ -26,7 +26,7 @@ Allow only when all conditions hold:
 1. Supabase Auth confirms a non-anonymous viewer identity.
 2. A current age-assurance record is `verified`, unexpired and not revoked.
 3. An active entitlement exists for this exact content ID and current time.
-4. A source-rights grant is `approved`, unexpired and explicitly allows streaming.
+4. A source-rights grant is `approved`, unexpired and explicitly allows streaming in the viewer's territory. An empty territory list denies playback; use an explicit country list or an explicit `*` grant only when the license truly permits worldwide distribution.
 5. The viewer's country is known and allowed when the grant has a territory allowlist.
 6. The selected source is published and its performer age/consent checks and rights evidence are complete.
 
