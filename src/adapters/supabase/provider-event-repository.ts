@@ -29,7 +29,8 @@ export class SupabaseProviderEventRepository {
     this.entitlementIssuer = providerName(config.entitlementIssuer);
   }
 
-  async saveAgeAssurance(event: AgeAssuranceEvent, rawBody: string): Promise<"saved" | "stale"> {
+  async saveAgeAssurance(event: AgeAssuranceEvent, rawBody: string): Promise<"saved" | "stale" | "duplicate"> {
+    if (await this.isDuplicate(this.ageProvider, event.eventId, rawBody)) return "duplicate";
     const current = await this.admin.select<TimestampRow>("viewer_age_assurance", {
       select: "updated_at", viewer_id: `eq.${event.viewerId}`, provider: `eq.${this.ageProvider}`, limit: "1"
     });
@@ -51,7 +52,8 @@ export class SupabaseProviderEventRepository {
     return "saved";
   }
 
-  async saveEntitlement(event: EntitlementEvent, rawBody: string): Promise<"saved" | "stale"> {
+  async saveEntitlement(event: EntitlementEvent, rawBody: string): Promise<"saved" | "stale" | "duplicate"> {
+    if (await this.isDuplicate(this.entitlementIssuer, event.eventId, rawBody)) return "duplicate";
     const current = await this.admin.select<TimestampRow>("viewer_entitlements", {
       select: "updated_at",
       viewer_id: `eq.${event.viewerId}`,
@@ -76,6 +78,15 @@ export class SupabaseProviderEventRepository {
 
     await this.recordEvent(this.entitlementIssuer, event.eventId, "entitlement", event.occurredAt, rawBody);
     return "saved";
+  }
+
+  private async isDuplicate(provider: string, eventId: string, rawBody: string): Promise<boolean> {
+    const existing = await this.admin.select<{ payload_hash: string }>("provider_webhook_events", {
+      select: "payload_hash", provider: `eq.${provider}`, event_id: `eq.${eventId}`, limit: "1"
+    });
+    if (!existing[0]) return false;
+    if (existing[0].payload_hash !== sha256(rawBody)) throw new Error("PROVIDER_EVENT_ID_REUSED");
+    return true;
   }
 
   private async recordEvent(provider: string, eventId: string, eventType: string, occurredAt: string, rawBody: string): Promise<void> {
