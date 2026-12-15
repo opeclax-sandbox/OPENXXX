@@ -63,14 +63,14 @@ test("forwards HTTP range to R2 for signed segment byte-range requests", async (
   const reader: HlsObjectReader = {
     async getObject(_bucket, key, range) {
       observed = range;
-      if (key.endsWith("master.m3u8")) return { body: Buffer.from("#EXTM3U\\npart.m4s\\n") };
+      if (key.endsWith("master.m3u8")) return { body: Buffer.from("#EXTM3U\npart.m4s\n") };
       return { body: new Uint8Array([1, 2]), contentLength: 2, contentRange: "bytes 0-1/8" };
     }
   };
   const gateway = new R2HlsGateway(config, reader);
   const rootToken = gateway.createManifestUrl("assets/movie/master.m3u8", "viewer-2").url.split("/").pop()!;
   const manifest = await gateway.getObject(rootToken);
-  const childToken = manifest.manifest!.split("\\n").find((line) => line.startsWith("/v1/managed/hls/"))!.split("/").pop()!;
+  const childToken = manifest.manifest!.split("\n").find((line) => line.startsWith("/v1/managed/hls/"))!.split("/").pop()!;
   const result = await gateway.getObject(childToken, "bytes=0-1");
   assert.equal(observed, "bytes=0-1");
   assert.equal(result.contentRange, "bytes 0-1/8");
