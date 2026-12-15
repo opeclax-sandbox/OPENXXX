@@ -141,7 +141,8 @@ export function createApp(
           viewerId: session.viewerId,
           countryCode: session.countryCode,
           verificationType: "OVER",
-          threshold: 18
+          threshold: 18,
+          providerExpiresAt: session.providerExpiresAt
         }, providerConfig.ageAssuranceValidityDays);
         if (!event) return json(res, 400, { error: "YOTI_NOTIFICATION_INVALID" });
         const events = createServerProviderEventRepository(
