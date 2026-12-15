@@ -119,7 +119,7 @@ export class R2HlsGateway {
     const base = new URL(config.publicBaseUrl);
     if (base.protocol !== "https:") throw new Error("R2_HLS_PUBLIC_BASE_URL_MUST_USE_HTTPS");
     this.ttlSeconds = config.ttlSeconds ?? 21_600;
-    if (!Number.isInteger(this.ttlSeconds) || this.ttlSeconds < 60 || this.ttlSeconds > 3600) {
+    if (!Number.isInteger(this.ttlSeconds) || this.ttlSeconds < 60 || this.ttlSeconds > 86_400) {
       throw new Error("R2_HLS_TTL_INVALID");
     }
   }
