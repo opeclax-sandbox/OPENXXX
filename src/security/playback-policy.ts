@@ -61,7 +61,10 @@ export class PlaybackPolicy {
     if (!viewer.ageAssured) return { allowed: false, reason: "AGE_ASSURANCE_REQUIRED" };
     if (!viewer.entitled) return { allowed: false, reason: "ENTITLEMENT_REQUIRED" };
     if (rights.status !== "approved" || !rights.canStream) return { allowed: false, reason: "STREAMING_RIGHTS_NOT_APPROVED" };
-    if (rights.expiresAt) {\n      const expiry = Date.parse(rights.expiresAt);\n      if (!Number.isFinite(expiry) || expiry <= Date.now()) return { allowed: false, reason: "RIGHTS_EXPIRED" };\n    }
+    if (rights.expiresAt) {
+      const expiry = Date.parse(rights.expiresAt);
+      if (!Number.isFinite(expiry) || expiry <= Date.now()) return { allowed: false, reason: "RIGHTS_EXPIRED" };
+    }
     if (rights.territoryAllowlist.length > 0 && !rights.territoryAllowlist.includes(viewer.territory)) {
       return { allowed: false, reason: "TERRITORY_NOT_ALLOWED" };
     }
