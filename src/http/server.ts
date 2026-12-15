@@ -81,7 +81,7 @@ export function createApp(
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "GET" && url.pathname === "/auth") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
-      return res.end(authPageHtml);
+      return res.end(authPageHtml.replace("__SUPABASE_URL__", supabase?.url ?? "").replace("__SUPABASE_PUBLISHABLE_KEY__", supabase?.publishableKey ?? ""));
     }
 
     if (req.method === "GET" && url.pathname === "/health") {
