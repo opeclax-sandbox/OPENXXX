@@ -71,6 +71,8 @@ const muxSigner = muxKeyId && muxPrivateKey
     })
   : undefined;
 
-createApp(registry, allowlist, supabase, providerConfig, delivery, hlsDelivery, muxSigner).listen(port, host, () => {
+const playbackCorsOrigins = (process.env.PLAYBACK_CORS_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean);
+
+createApp(registry, allowlist, supabase, providerConfig, delivery, hlsDelivery, muxSigner, playbackCorsOrigins).listen(port, host, () => {
   process.stdout.write(`OPENXXX listening on http://${host}:${port}\n`);
 });
