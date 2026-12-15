@@ -4,13 +4,15 @@ import { constants, generateKeyPairSync, sign } from "node:crypto";
 import { normalizeYotiNotification, verifyYotiNotification, type YotiNotification } from "./yoti-age-assurance.js";
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const publicKeyPem = publicKey.export({ type: "spki", format: "pem" }).toString();
 const context = {
   providerSessionId: "session-1",
   referenceId: "opaque-ref-1",
   viewerId: "00000000-0000-4000-8000-000000000001",
   countryCode: "VN",
   verificationType: "OVER" as const,
-  threshold: 18 as const
+  threshold: 18 as const,
+  providerExpiresAt: "2027-02-01T00:00:00.000Z"
 };
 
 function signedPayload(): YotiNotification {
@@ -21,7 +23,7 @@ function signedPayload(): YotiNotification {
     reference_id: "opaque-ref-1",
     id: "2480375e-ddc0-4832-9b82-b1d14af5cf75",
     timestamp: 1_800_000_000,
-    evidence_id: "da4070de-3d34-44d7-86d4-7d6fdf547740",
+    evidence_id: "da4070de-3d34-44b3-b95a-a8fa576e70a6",
     state: "COMPLETE",
     check_type: "PASSIVE",
     sequence_number: 1
@@ -38,8 +40,8 @@ function signedPayload(): YotiNotification {
 
 test("verifies Yoti RSA-PSS signature and rejects altered signed fields", () => {
   const payload = signedPayload();
-  assert.equal(verifyYotiNotification(payload, publicKey.export({ type: "spki", format: "pem" }).toString()), true);
-  assert.equal(verifyYotiNotification({ ...payload, state: "FAIL" }, publicKey.export({ type: "spki", format: "pem" }).toString()), false);
+  assert.equal(verifyYotiNotification(payload, publicKeyPem), true);
+  assert.equal(verifyYotiNotification({ ...payload, state: "FAIL" }, publicKeyPem), false);
   assert.equal(verifyYotiNotification(payload, "not-a-public-key"), false);
 });
 
@@ -53,10 +55,12 @@ test("maps Yoti COMPLETE only to an 18+ verified event with session-bound viewer
   assert.equal(event?.expiresAt, new Date(1_802_592_000_000).toISOString());
 });
 
-test("fails closed for mismatched sessions, invalid thresholds and non-COMPLETE states", () => {
+test("fails closed for mismatched sessions, invalid thresholds, expired sessions and failures", () => {
   const payload = signedPayload();
-  assert.equal(normalizeYotiNotification(payload, { ...context, referenceId: "wrong" }, 30), null);
-  assert.equal(normalizeYotiNotification(payload, { ...context, threshold: 16 }, 30), null);\n  assert.equal(normalizeYotiNotification(payload, { ...context, providerExpiresAt: "2026-12-01T00:00:00.000Z" }, 30, new Date(1_800_000_100_000)), null);
-  assert.equal(normalizeYotiNotification({ ...payload, state: "ERROR" }, context, 30)?.status, "rejected");
-  assert.equal(normalizeYotiNotification(payload, context, 0), null);
+  const now = new Date(1_800_000_100_000);
+  assert.equal(normalizeYotiNotification(payload, { ...context, referenceId: "wrong" }, 30, now), null);
+  assert.equal(normalizeYotiNotification(payload, { ...context, threshold: 16 }, 30, now), null);
+  assert.equal(normalizeYotiNotification(payload, { ...context, providerExpiresAt: "2026-12-01T00:00:00.000Z" }, 30, now), null);
+  assert.equal(normalizeYotiNotification({ ...payload, state: "ERROR" }, context, 30, now)?.status, "rejected");
+  assert.equal(normalizeYotiNotification(payload, context, 0, now), null);
 });
