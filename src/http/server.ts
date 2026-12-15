@@ -11,6 +11,8 @@ import { SupabaseViewerIdentityAdapter } from "../adapters/supabase/viewer-ident
 import {
   normalizeAgeAssuranceEvent, normalizeEntitlementEvent, verifyProviderSignature
 } from "../adapters/providers/signed-webhook.js";
+import { createYotiAgeSession } from "../adapters/providers/yoti-session.js";
+import { normalizeYotiNotification, verifyYotiNotification } from "../adapters/providers/yoti-age-assurance.js";
 import type { Rights } from "../domain/types.js";
 import { CatalogAggregator } from "../services/catalog-aggregator.js";
 import { DirectStreamingResolver, validateProviderUrl } from "../services/direct-resolver.js";
@@ -49,6 +51,12 @@ export interface ProviderWebhookRuntimeConfig {
   entitlementSecret?: string;
   ageAssuranceProvider?: string;
   entitlementIssuer?: string;
+  yotiApiToken?: string;
+  yotiSdkId?: string;
+  yotiPublicKeyPem?: string;
+  yotiNotificationUrl?: string;
+  ageAssuranceValidityDays?: number;
+  trustCloudflareCountryHeader?: boolean;
 }
 
 export function createApp(
