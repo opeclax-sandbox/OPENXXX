@@ -8,6 +8,12 @@ export interface Rights {
   reviewedAt: string | null;
   territoryAllowlist: string[];
   status: "pending" | "approved" | "rejected" | "expired";
+  evidenceUrl?: string | null;
+  rightsHolder?: string | null;
+  licenseReference?: string | null;
+  expiresAt?: string | null;
+  performerAgeVerified?: boolean;
+  performerConsentVerified?: boolean;
 }
 
 export interface Source {
