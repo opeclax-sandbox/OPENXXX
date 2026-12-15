@@ -20,9 +20,15 @@ const supabase = supabaseUrl && supabasePublishableKey
 
 // Prefer Yoti documented key inputs: inline PEM (YOTI_KEY) or a mounted PEM file.
 // Keep YOTI_PRIVATE_KEY_PEM as a backwards-compatible alias for existing deployments.
-const yotiPrivateKeyPem = process.env.YOTI_KEY?.trim()
-  || (process.env.YOTI_KEY_FILE_PATH ? readFileSync(process.env.YOTI_KEY_FILE_PATH, "utf8") : undefined)
-  || process.env.YOTI_PRIVATE_KEY_PEM;
+let yotiPrivateKeyPem = process.env.YOTI_KEY?.trim() || process.env.YOTI_PRIVATE_KEY_PEM;
+if (!yotiPrivateKeyPem && process.env.YOTI_KEY_FILE_PATH) {
+  try {
+    yotiPrivateKeyPem = readFileSync(process.env.YOTI_KEY_FILE_PATH, "utf8");
+  } catch {
+    // Yoti is optional for application startup; missing sandbox credentials must not take down login or public routes.
+    process.stderr.write("YOTI_CONFIGURATION status=private_key_file_unavailable\\n");
+  }
+}
 const yotiSdkId = process.env.YOTI_SDK_ID;
 const yotiOAuth = yotiPrivateKeyPem && yotiSdkId
   ? new YotiOAuthTokenProvider({ sdkId: yotiSdkId, privateKeyPem: yotiPrivateKeyPem.replace(/\\n/g, "\n") })
