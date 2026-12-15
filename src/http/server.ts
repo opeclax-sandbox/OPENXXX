@@ -9,7 +9,7 @@ import {
 } from "../adapters/providers/signed-webhook.js";
 import type { Rights } from "../domain/types.js";
 import { CatalogAggregator } from "../services/catalog-aggregator.js";
-import { DirectStreamingResolver, validateProviderUrl } from "../services/direct-resolver.js";
+import { validateProviderUrl } from "../services/direct-resolver.js";
 import { SourceRegistry } from "../services/source-registry.js";
 import { PlaybackPolicy } from "../security/playback-policy.js";
 
@@ -54,7 +54,6 @@ export function createApp(
   providerConfig: ProviderWebhookRuntimeConfig = {}
 ) {
   const catalog = new CatalogAggregator(registry);
-  const resolver = new DirectStreamingResolver(allowlist);
 
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -168,7 +167,6 @@ export function createApp(
         // Validate the configured host boundary, but do not return provider URLs until
         // a signed delivery adapter is implemented and configured.
         validateProviderUrl(source.url, allowlist);
-        resolver.resolve({ ...source, rights: { ...source.rights, canStream: false } });
         return json(res, 503, { error: "SIGNED_DELIVERY_NOT_CONFIGURED" });
       } catch (error) {
         if (error instanceof Error && error.message === "REQUEST_BODY_TOO_LARGE") return json(res, 413, { error: "REQUEST_BODY_TOO_LARGE" });
