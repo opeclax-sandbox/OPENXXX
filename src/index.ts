@@ -45,6 +45,7 @@ const delivery = r2AccountId && r2Bucket && r2AccessKeyId && r2SecretAccessKey
   : undefined;
 const hlsTokenSecret = process.env.R2_HLS_TOKEN_SECRET;
 const apiPublicBaseUrl = process.env.API_PUBLIC_BASE_URL;
+const hlsTtlSeconds = process.env.R2_HLS_TTL_SECONDS ? Number(process.env.R2_HLS_TTL_SECONDS) : undefined;
 const hlsDelivery = r2AccountId && r2Bucket && r2AccessKeyId && r2SecretAccessKey && hlsTokenSecret && apiPublicBaseUrl
   ? createR2HlsGateway({
       accountId: r2AccountId,
@@ -53,7 +54,7 @@ const hlsDelivery = r2AccountId && r2Bucket && r2AccessKeyId && r2SecretAccessKe
       secretAccessKey: r2SecretAccessKey,
       tokenSecret: hlsTokenSecret,
       publicBaseUrl: apiPublicBaseUrl,
-      ...(r2TtlSeconds !== undefined ? { ttlSeconds: Math.max(60, Math.min(3600, r2TtlSeconds)) } : {})
+      ...(hlsTtlSeconds !== undefined ? { ttlSeconds: hlsTtlSeconds } : {})
     })
   : undefined;
 
