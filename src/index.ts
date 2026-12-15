@@ -40,7 +40,8 @@ const providerConfig = {
   ...(process.env.YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM ? { yotiPublicKeyPem: process.env.YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM.replace(/\\n/g, "\n") } : {}),
   ...(process.env.YOTI_NOTIFICATION_URL ? { yotiNotificationUrl: process.env.YOTI_NOTIFICATION_URL } : {}),
   ...(process.env.AGE_ASSURANCE_VALIDITY_DAYS ? { ageAssuranceValidityDays: Number(process.env.AGE_ASSURANCE_VALIDITY_DAYS) } : {}),
-  ...(process.env.TRUST_CLOUDFLARE_COUNTRY_HEADER === "true" ? { trustCloudflareCountryHeader: true } : {})
+  ...(process.env.TRUST_CLOUDFLARE_COUNTRY_HEADER === "true" ? { trustCloudflareCountryHeader: true } : {}),
+  ...(process.env.YOTI_OAUTH_DIAGNOSTIC_TOKEN ? { yotiOAuthDiagnosticToken: process.env.YOTI_OAUTH_DIAGNOSTIC_TOKEN } : {})
 };
 
 const r2AccountId = process.env.R2_ACCOUNT_ID;
