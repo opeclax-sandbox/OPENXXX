@@ -90,6 +90,7 @@ export class SupabaseAuthorizationRepository {
       })
     ]);
 
+    const completedAt = Date.now();
     const age = ageRows[0];
     const entitlement = entitlementRows[0];
     const rights = rightsRows[0];
@@ -98,13 +99,14 @@ export class SupabaseAuthorizationRepository {
     const rightsComplete = Boolean(
       rights?.rights_holder && rights.license_reference && rights.evidence_uri && rights.approved_by && rights.approved_at &&
       rights.territory_allowlist.length > 0 &&
-      (rightsExpiry === null || (Number.isFinite(rightsExpiry) && rightsExpiry > Date.now()))
+      (rightsExpiry === null || (Number.isFinite(rightsExpiry) && rightsExpiry > completedAt))
     );
 
     return {
-      ageAssured: Boolean(age && Number.isFinite(ageExpiry) && ageExpiry > Date.now() && !age.revoked_at),
+      ageAssured: Boolean(age && Number.isFinite(ageExpiry) && ageExpiry > completedAt && !age.revoked_at),
       territory: age?.country_code ?? null,
-      entitled: Boolean(entitlement),
+      entitled: Boolean(entitlement &&
+        (entitlement.ends_at === null || Date.parse(entitlement.ends_at) > completedAt)),
       sourceRights: {
         canStream: Boolean(rights?.can_stream && rightsComplete),
         canDownload: Boolean(rights?.can_download && rightsComplete),
