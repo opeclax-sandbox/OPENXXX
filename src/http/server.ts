@@ -21,6 +21,7 @@ import { CatalogAggregator } from "../services/catalog-aggregator.js";
 import { DirectStreamingResolver, validateProviderUrl } from "../services/direct-resolver.js";
 import { SourceRegistry } from "../services/source-registry.js";
 import { PlaybackPolicy } from "../security/playback-policy.js";
+import { authPageHtml } from "./auth-page.js";
 
 const json = (res: ServerResponse, status: number, body: unknown) => {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -78,6 +79,11 @@ export function createApp(
 
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
+    if (req.method === "GET" && url.pathname === "/auth") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      return res.end(authPageHtml);
+    }
+
     if (req.method === "GET" && url.pathname === "/health") {
       return json(res, 200, { status: "ok", service: "openxxx", stage: "provider-adapter-integration" });
     }
