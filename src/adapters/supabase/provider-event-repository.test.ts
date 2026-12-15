@@ -7,7 +7,7 @@ test("stores only hashed age proof references and records event metadata", async
   const requests: Array<{ url: string; init?: RequestInit }> = [];
   const client = new SupabaseRestClient("https://project.supabase.co", "sb_publishable_test", "server-role-test",
     async (input, init) => {
-      requests.push({ url: String(input), init });
+      requests.push({ url: String(input), ...(init ? { init } : {}) });
       return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
     });
   const repository = new SupabaseProviderEventRepository(client, {
