@@ -48,6 +48,7 @@ export interface ViewerAuthorizationSnapshot {
     canDownload: boolean;
     canStore: boolean;
     approved: boolean;
+    territoryAllowlist: string[];
   };
 }
 
@@ -108,7 +109,8 @@ export class SupabaseAuthorizationRepository {
         canStream: Boolean(rights?.can_stream && rightsComplete),
         canDownload: Boolean(rights?.can_download && rightsComplete),
         canStore: Boolean(rights?.can_store && rightsComplete),
-        approved: Boolean(rights && rights.status === "approved" && rightsComplete)
+        approved: Boolean(rights && rights.status === "approved" && rightsComplete),
+        territoryAllowlist: rights?.territory_allowlist ?? []
       }
     };
   }
