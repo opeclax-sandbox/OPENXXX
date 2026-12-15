@@ -32,8 +32,12 @@ test("rejects stale age assurance events instead of overwriting newer state", as
   const requests: Array<{ url: string; init?: RequestInit }> = [];
   const client = new SupabaseRestClient("https://project.supabase.co", "sb_publishable_test", "server-role-test",
     async (input, init) => {
-      requests.push({ url: String(input), ...(init ? { init } : {}) });
-      return new Response(JSON.stringify([{ updated_at: "2027-01-01T00:00:00.000Z" }]), { status: 200 });
+      const url = String(input);
+      requests.push({ url, ...(init ? { init } : {}) });
+      const rows = url.includes("provider_webhook_events")
+        ? []
+        : [{ updated_at: "2027-01-01T00:00:00.000Z" }];
+      return new Response(JSON.stringify(rows), { status: 200 });
     });
   const repository = new SupabaseProviderEventRepository(client, {
     ageProvider: "age-vendor-test", entitlementIssuer: "billing-test"
