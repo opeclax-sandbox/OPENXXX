@@ -21,6 +21,7 @@ const providerConfig = {
   ...(process.env.ENTITLEMENT_ISSUER ? { entitlementIssuer: process.env.ENTITLEMENT_ISSUER } : {}),
   ...(process.env.YOTI_API_TOKEN ? { yotiApiToken: process.env.YOTI_API_TOKEN } : {}),
   ...(process.env.YOTI_SDK_ID ? { yotiSdkId: process.env.YOTI_SDK_ID } : {}),
+  ...(process.env.YOTI_ENVIRONMENT === "sandbox" ? { yotiEnvironment: "sandbox" as const } : {}),
   ...(process.env.YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM ? { yotiPublicKeyPem: process.env.YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM.replace(/\\n/g, "\n") } : {}),
   ...(process.env.YOTI_NOTIFICATION_URL ? { yotiNotificationUrl: process.env.YOTI_NOTIFICATION_URL } : {}),
   ...(process.env.AGE_ASSURANCE_VALIDITY_DAYS ? { ageAssuranceValidityDays: Number(process.env.AGE_ASSURANCE_VALIDITY_DAYS) } : {}),
