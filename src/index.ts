@@ -14,10 +14,10 @@ const supabase = supabaseUrl && supabasePublishableKey
   : undefined;
 
 const providerConfig = {
-  ageAssuranceSecret: process.env.AGE_ASSURANCE_WEBHOOK_SECRET,
-  entitlementSecret: process.env.ENTITLEMENT_WEBHOOK_SECRET,
-  ageAssuranceProvider: process.env.AGE_ASSURANCE_PROVIDER,
-  entitlementIssuer: process.env.ENTITLEMENT_ISSUER
+  ...(process.env.AGE_ASSURANCE_WEBHOOK_SECRET ? { ageAssuranceSecret: process.env.AGE_ASSURANCE_WEBHOOK_SECRET } : {}),
+  ...(process.env.ENTITLEMENT_WEBHOOK_SECRET ? { entitlementSecret: process.env.ENTITLEMENT_WEBHOOK_SECRET } : {}),
+  ...(process.env.AGE_ASSURANCE_PROVIDER ? { ageAssuranceProvider: process.env.AGE_ASSURANCE_PROVIDER } : {}),
+  ...(process.env.ENTITLEMENT_ISSUER ? { entitlementIssuer: process.env.ENTITLEMENT_ISSUER } : {})
 };
 
 createApp(registry, allowlist, supabase, providerConfig).listen(port, host, () => {
