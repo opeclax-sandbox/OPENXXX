@@ -25,6 +25,15 @@
 - Queue: durable queue with idempotency keys, bounded retries and dead-letter handling.
 - Media: private Cloudflare R2 bucket.
 - Transcoding: separate FFmpeg worker/container; not Cloudflare Workers and not ephemeral API disk.
-- Delivery: signed short-lived HLS access, token scope bound to asset and expiry.
+- Delivery: MP4 uses short-lived R2 presigned GET URLs; HLS uses a gateway capability token bound to the object key, asset-directory prefix, viewer reference and expiry. The gateway rewrites relative playlist, variant, key and segment URIs so every child request is signed and served through the same gateway.
+- Direct provider signing: Mux RS256 signed Playback IDs are supported only for account-owned `stream.mux.com/{PLAYBACK_ID}.m3u8` sources. Public demo URLs are rejected. Akamai and Unified Streaming require their customer-specific property/origin authentication configuration before a signer can be enabled.
 
 No infrastructure is provisioned by this repository commit.
+
+## HLS gateway limitations
+
+- HLS object keys and every playlist reference are constrained to the same asset directory; absolute URLs, query-bearing references, encoded paths and traversal are rejected.
+- Manifest rewriting is limited to playlists up to 2 MB. Segment requests are streamed from R2 and HTTP byte ranges are forwarded.
+- HLS token URLs are bearer capabilities. Keep their lifetime bounded, never log them, and keep the token HMAC secret separate from R2 credentials.
+- DRM license/key systems, external key servers, cross-origin segment hosts, low-latency HLS, live playlists and unusual URI schemes are not supported by this gateway. Those require separate integrations and tests.
+- Production player integration must configure exact CORS origins for HXX and ClipViet, and verify token lifetime against the longest permitted VOD duration before enabling playback.
