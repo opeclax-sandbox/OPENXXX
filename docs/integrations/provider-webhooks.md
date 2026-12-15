@@ -125,6 +125,13 @@ RLS is enabled and browser roles receive no table privileges. Only `service_role
 - Keep production media URLs and provider credentials out of the public repository.
 - Playback must remain fail-closed when any provider, rights, territory, entitlement, storage mapping or signing dependency is unavailable.
 
+
+For repeatable sandbox outcomes, the code also exposes `configureYotiSandboxResponse`. After creating a sandbox session, call the Yoti sandbox `PUT /sandbox/api/v1/sessions/{sessionId}/response-config` endpoint with:
+- Pass: `{ status: "COMPLETE", age: 21, method: "AGE_ESTIMATION" }`
+- Fail: `{ status: "FAIL", age: 17, method: "AGE_ESTIMATION" }`
+
+Yoti's sandbox sends a webhook when a mocked check completes if `notification_url` is configured. Run pass and fail as separate sessions. For duplicate delivery, replay the exact captured signed notification without modifying its signed fields; the event sequence/idempotency checks must prevent a second state transition. For expiry, allow a short-TTL session to expire and confirm its later notification cannot establish a verified age state. Do not fabricate a real Yoti signature or treat local fixtures as a live provider event.
+
 ### Required Yoti secret names
 
 - `YOTI_SDK_ID`: sandbox service SDK ID from Yoti Hub.
