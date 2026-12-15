@@ -1,9 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { randomUUID } from "node:crypto";
 import { createServerAuthorizationRepository } from "../adapters/supabase/authorization-repository.js";
 import { createServerProviderEventRepository } from "../adapters/supabase/provider-event-repository.js";
 import { SupabaseRestClient } from "../adapters/supabase/rest-client.js";
 import { SupabaseSourceRepository } from "../adapters/supabase/source-repository.js";
 import { createServerManagedMediaRepository } from "../adapters/supabase/managed-media-repository.js";
+import { createServerYotiSessionRepository } from "../adapters/supabase/yoti-session-repository.js";
 import type { R2PresignedDeliveryAdapter } from "../adapters/storage/r2-presigned-delivery.js";
 import { SupabaseViewerIdentityAdapter } from "../adapters/supabase/viewer-identity.js";
 import {
@@ -62,6 +64,94 @@ export function createApp(
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "GET" && url.pathname === "/health") {
       return json(res, 200, { status: "ok", service: "openxxx", stage: "provider-adapter-integration" });
+    }
+
+    if (req.method === "POST" && url.pathname === "/v1/age-assurance/session") {
+      if (!supabase?.url || !supabase.publishableKey || !supabase.serviceRoleKey ||
+          !providerConfig.yotiApiToken || !providerConfig.yotiSdkId || !providerConfig.yotiNotificationUrl ||
+          providerConfig.trustCloudflareCountryHeader !== true) {
+        return json(res, 503, { error: "YOTI_AGE_ASSURANCE_NOT_CONFIGURED" });
+      }
+      try {
+        const identity = await new SupabaseViewerIdentityAdapter(supabase.url, supabase.publishableKey)
+          .authenticate(req.headers.authorization);
+        if (!identity) return json(res, 401, { error: "AUTHENTICATION_REQUIRED" });
+        const countryHeader = req.headers["cf-ipcountry"];
+        const countryCode = typeof countryHeader === "string" ? countryHeader.toUpperCase() : "";
+        if (!/^[A-Z]{2}$/.test(countryCode) || countryCode === "XX") {
+          return json(res, 403, { error: "TRUSTED_COUNTRY_UNAVAILABLE" });
+        }
+        const referenceId = randomUUID();
+        const yotiSession = await createYotiAgeSession({
+          apiToken: providerConfig.yotiApiToken,
+          sdkId: providerConfig.yotiSdkId,
+          notificationUrl: providerConfig.yotiNotificationUrl
+        }, referenceId);
+        await createServerYotiSessionRepository(
+          supabase.url, supabase.publishableKey, supabase.serviceRoleKey
+        ).create({
+          providerSessionId: yotiSession.sessionId,
+          referenceId,
+          viewerId: identity.id,
+          countryCode,
+          providerExpiresAt: yotiSession.expiresAt
+        });
+        return json(res, 201, {
+          provider: "yoti",
+          sessionId: yotiSession.sessionId,
+          verificationUrl: yotiSession.userUrl,
+          expiresAt: yotiSession.expiresAt
+        });
+      } catch {
+        return json(res, 503, { error: "YOTI_SESSION_CREATE_UNAVAILABLE" });
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/v1/webhooks/yoti-age-assurance") {
+      if (!supabase?.url || !supabase.publishableKey || !supabase.serviceRoleKey ||
+          !providerConfig.yotiPublicKeyPem || !providerConfig.ageAssuranceValidityDays) {
+        return json(res, 503, { error: "YOTI_WEBHOOK_NOT_CONFIGURED" });
+      }
+      try {
+        const raw = await readBody(req);
+        const payload = parseJson(raw);
+        if (!verifyYotiNotification(payload, providerConfig.yotiPublicKeyPem)) {
+          return json(res, 401, { error: "YOTI_SIGNATURE_INVALID" });
+        }
+        const notification = payload;
+        const sessions = createServerYotiSessionRepository(
+          supabase.url, supabase.publishableKey, supabase.serviceRoleKey
+        );
+        const session = await sessions.findPending(notification.session_key, notification.reference_id);
+        if (!session) return json(res, 200, { accepted: true, ignored: true });
+        if (notification.sequence_number <= session.sequenceNumber) {
+          return json(res, 200, { accepted: true, duplicate: true });
+        }
+        const event = normalizeYotiNotification(notification, {
+          providerSessionId: session.providerSessionId,
+          referenceId: session.referenceId,
+          viewerId: session.viewerId,
+          countryCode: session.countryCode,
+          verificationType: "OVER",
+          threshold: 18
+        }, providerConfig.ageAssuranceValidityDays);
+        if (!event) return json(res, 400, { error: "YOTI_NOTIFICATION_INVALID" });
+        const events = createServerProviderEventRepository(
+          supabase.url, supabase.publishableKey, supabase.serviceRoleKey,
+          { ageProvider: "yoti", entitlementIssuer: providerConfig.entitlementIssuer ?? "openxxx-entitlements" }
+        );
+        const result = await events.saveAgeAssurance(event, raw);
+        await sessions.advance({
+          ...session,
+          status: event.status,
+          sequenceNumber: notification.sequence_number
+        });
+        return json(res, 200, { accepted: true, result });
+      } catch (error) {
+        if (error instanceof Error && error.message === "REQUEST_BODY_TOO_LARGE") return json(res, 413, { error: "REQUEST_BODY_TOO_LARGE" });
+        if (error instanceof Error && error.message === "INVALID_JSON") return json(res, 400, { error: "INVALID_JSON" });
+        return json(res, 503, { error: "YOTI_WEBHOOK_PROCESSING_UNAVAILABLE" });
+      }
     }
 
     if (req.method === "POST" && (url.pathname === "/v1/webhooks/age-assurance" || url.pathname === "/v1/webhooks/entitlements")) {
