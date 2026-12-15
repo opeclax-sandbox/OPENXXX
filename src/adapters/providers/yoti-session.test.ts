@@ -71,7 +71,7 @@ test("mints a Yoti AVS sandbox OAuth token with a PS384 client assertion and reu
     assert.equal(decoded.iss, "sdk:12345678-1234-1234-1234-123456789012");
     assert.equal(decoded.sub, decoded.iss);
     assert.equal(decoded.aud, "https://auth.api.yoti.com/v1/oauth/token");
-    assert.equal(decoded.exp as number - decoded.iat as number, 1800);
+    assert.equal((decoded.exp as number) - (decoded.iat as number), 1800);
     assert.equal(cryptoVerify("sha384", Buffer.from(`${header}.${claims}`), {
       key: publicKeyPem,
       padding: constants.RSA_PKCS1_PSS_PADDING,
