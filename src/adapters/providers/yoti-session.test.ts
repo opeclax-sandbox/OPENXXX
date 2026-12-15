@@ -111,5 +111,5 @@ test("creates a sandbox session through Central Auth then AVS using the cached b
     "https://auth.api.yoti.com/v1/oauth/token",
     "https://age.yoti.com/sandbox/api/v1/sessions"
   ]);
-  assert.match(session.userUrl, /^https:\\/\\/age\\.yoti\\.com\\/sandbox\\?sessionId=/);
+  assert.equal(session.userUrl.startsWith("https://age.yoti.com/sandbox?sessionId="), true);
 });
