@@ -6,7 +6,12 @@ const registry = new SourceRegistry();
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 8787);
 const allowlist = (process.env.PROVIDER_HOST_ALLOWLIST ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabasePublishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+const supabase = supabaseUrl && supabasePublishableKey
+  ? { url: supabaseUrl, publishableKey: supabasePublishableKey }
+  : undefined;
 
-createApp(registry, allowlist).listen(port, host, () => {
+createApp(registry, allowlist, supabase).listen(port, host, () => {
   process.stdout.write(`OPENXXX listening on http://${host}:${port}\n`);
 });
