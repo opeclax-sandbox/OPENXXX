@@ -21,9 +21,9 @@ jobs:
       - name: Start isolated local Supabase stack and apply migrations
         run: supabase start
       - name: Verify migration history
-        run: supabase migration list --local
+        run: supabase migration list
       - name: Lint local database
-        run: supabase db lint --local --level error
+        run: supabase db lint --level error
       - name: Stop local stack
         if: always()
         run: supabase stop --no-backup
