@@ -7,6 +7,7 @@ import { SupabaseSourceRepository } from "../adapters/supabase/source-repository
 import { createServerManagedMediaRepository } from "../adapters/supabase/managed-media-repository.js";
 import { createServerYotiSessionRepository } from "../adapters/supabase/yoti-session-repository.js";
 import type { R2PresignedDeliveryAdapter } from "../adapters/storage/r2-presigned-delivery.js";
+import type { R2HlsGateway } from "../adapters/storage/r2-hls-gateway.js";
 import { SupabaseViewerIdentityAdapter } from "../adapters/supabase/viewer-identity.js";
 import {
   normalizeAgeAssuranceEvent, normalizeEntitlementEvent, verifyProviderSignature
@@ -65,7 +66,8 @@ export function createApp(
   allowlist: string[],
   supabase?: SupabaseRuntimeConfig,
   providerConfig: ProviderWebhookRuntimeConfig = {},
-  delivery?: R2PresignedDeliveryAdapter
+  delivery?: R2PresignedDeliveryAdapter,
+  hlsDelivery?: R2HlsGateway
 ) {
   const catalog = new CatalogAggregator(registry);
 
@@ -232,6 +234,43 @@ export function createApp(
       return item ? json(res, 200, item) : json(res, 404, { error: "NOT_FOUND" });
     }
 
+    if (req.method === "GET" && url.pathname.startsWith("/v1/managed/hls/")) {
+      if (!hlsDelivery) return json(res, 503, { error: "R2_HLS_DELIVERY_NOT_CONFIGURED" });
+      const token = url.pathname.slice("/v1/managed/hls/".length);
+      if (!token || token.length > 4096) return json(res, 400, { error: "HLS_TOKEN_INVALID" });
+      try {
+        const range = typeof req.headers.range === "string" ? req.headers.range : undefined;
+        const object = await hlsDelivery.getObject(token, range);
+        if (object.manifest !== undefined) {
+          res.writeHead(200, {
+            "content-type": object.contentType,
+            "cache-control": "private, no-store",
+            "x-content-type-options": "nosniff"
+          });
+          return res.end(object.manifest);
+        }
+        const status = object.contentRange ? 206 : 200;
+        res.writeHead(status, {
+          "content-type": object.contentType,
+          "cache-control": "private, no-store",
+          "accept-ranges": "bytes",
+          "x-content-type-options": "nosniff",
+          ...(object.contentLength !== undefined ? { "content-length": object.contentLength } : {}),
+          ...(object.contentRange ? { "content-range": object.contentRange } : {}),
+          ...(object.etag ? { etag: object.etag } : {})
+        });
+        if (!object.body) return res.end();
+        if (object.body instanceof Uint8Array) return res.end(Buffer.from(object.body));
+        object.body.pipe(res);
+        return;
+      } catch (error) {
+        if (error instanceof Error && /HLS_TOKEN|HLS_REFERENCE|HLS_OBJECT_KEY/.test(error.message)) {
+          return json(res, 403, { error: "HLS_TOKEN_INVALID_OR_EXPIRED" });
+        }
+        return json(res, 503, { error: "HLS_OBJECT_UNAVAILABLE" });
+      }
+    }
+
     if (req.method === "POST" && url.pathname === "/v1/playback") {
       if (!supabase?.url || !supabase.publishableKey || !supabase.serviceRoleKey) {
         return json(res, 503, { error: "PLAYBACK_GUARD_NOT_CONFIGURED" });
@@ -284,6 +323,19 @@ export function createApp(
           supabase.url, supabase.publishableKey, supabase.serviceRoleKey
         ).getReadyObject(source.id);
         if (!managedMedia) return json(res, 503, { error: "MANAGED_MEDIA_NOT_READY" });
+        if (managedMedia.protocol === "hls") {
+          if (!hlsDelivery) return json(res, 503, { error: "R2_HLS_DELIVERY_NOT_CONFIGURED" });
+          const signed = hlsDelivery.createManifestUrl(managedMedia.objectKey, identity.id);
+          return json(res, 200, {
+            mode: "managed",
+            videoId: body.videoId,
+            sourceId: source.id,
+            protocol: "hls",
+            playbackUrl: signed.url,
+            expiresAt: signed.expiresAt
+          });
+        }
+        if (!delivery) return json(res, 503, { error: "R2_DELIVERY_NOT_CONFIGURED" });
         const signed = await delivery.createPlaybackUrl({
           objectKey: managedMedia.objectKey,
           protocol: managedMedia.protocol,
