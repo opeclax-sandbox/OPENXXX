@@ -43,7 +43,7 @@ export class SupabaseSourceRepository {
 
     const rows = await this.client.select<HxxCatalogRow>("hxx_source_catalog", query);
     return rows.flatMap((row) => {
-      if (!row.playback_url) return [];
+      if (!row.playback_url || !row.performer_age_verified || !row.performer_consent_verified) return [];
       const protocol = protocolFor(row.playback_url);
       if (!protocol) return [];
       const expiresAt = row.rights_expires_at ? Date.parse(row.rights_expires_at) : null;
