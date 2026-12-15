@@ -54,6 +54,7 @@ export interface ProviderWebhookRuntimeConfig {
   ageAssuranceProvider?: string;
   entitlementIssuer?: string;
   yotiApiToken?: string;
+  yotiGetAccessToken?: () => Promise<string>;
   yotiSdkId?: string;
   yotiPublicKeyPem?: string;
   yotiNotificationUrl?: string;
@@ -82,7 +83,7 @@ export function createApp(
 
     if (req.method === "POST" && url.pathname === "/v1/age-assurance/session") {
       if (!supabase?.url || !supabase.publishableKey || !supabase.serviceRoleKey ||
-          !providerConfig.yotiApiToken || !providerConfig.yotiSdkId || !providerConfig.yotiNotificationUrl ||
+          (!providerConfig.yotiApiToken && !providerConfig.yotiGetAccessToken) || !providerConfig.yotiSdkId || !providerConfig.yotiNotificationUrl ||
           providerConfig.trustCloudflareCountryHeader !== true) {
         return json(res, 503, { error: "YOTI_AGE_ASSURANCE_NOT_CONFIGURED" });
       }
@@ -97,7 +98,8 @@ export function createApp(
         }
         const referenceId = randomUUID();
         const yotiSession = await createYotiAgeSession({
-          apiToken: providerConfig.yotiApiToken,
+          ...(providerConfig.yotiApiToken ? { apiToken: providerConfig.yotiApiToken } : {}),
+          ...(providerConfig.yotiGetAccessToken ? { getAccessToken: providerConfig.yotiGetAccessToken } : {}),
           sdkId: providerConfig.yotiSdkId,
           notificationUrl: providerConfig.yotiNotificationUrl,
           environment: providerConfig.yotiEnvironment ?? "production"
