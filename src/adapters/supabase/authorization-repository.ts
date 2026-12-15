@@ -1,4 +1,16 @@
-import { SupabaseRestClient } from "./rest-client.js";\n\nexport function createServerAuthorizationRepository(\n  url: string,\n  publishableKey: string,\n  serviceRoleKey: string,\n  fetcher: typeof fetch = fetch\n): SupabaseAuthorizationRepository {\n  if (!serviceRoleKey.trim()) throw new Error("SUPABASE_SERVICE_ROLE_KEY is required on the server");\n  const privilegedClient = new SupabaseRestClient(url, publishableKey, serviceRoleKey, fetcher);\n  return new SupabaseAuthorizationRepository(privilegedClient);\n}\n
+import { SupabaseRestClient } from "./rest-client.js";
+
+export function createServerAuthorizationRepository(
+  url: string,
+  publishableKey: string,
+  serviceRoleKey: string,
+  fetcher: typeof fetch = fetch
+): SupabaseAuthorizationRepository {
+  if (!serviceRoleKey.trim()) throw new Error("SUPABASE_SERVICE_ROLE_KEY is required on the server");
+  const privilegedClient = new SupabaseRestClient(url, publishableKey, serviceRoleKey, fetcher);
+  return new SupabaseAuthorizationRepository(privilegedClient);
+}
+
 
 interface AgeAssuranceRow {
   status: string;
