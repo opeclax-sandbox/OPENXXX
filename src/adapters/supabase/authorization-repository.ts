@@ -95,7 +95,8 @@ export class SupabaseAuthorizationRepository {
     const ageExpiry = age?.expires_at ? Date.parse(age.expires_at) : Number.NaN;
     const rightsExpiry = rights?.expires_at ? Date.parse(rights.expires_at) : null;
     const rightsComplete = Boolean(
-      rights?.rights_holder && rights.license_reference && rights.evidence_uri && rights.approved_by && rights.approved_at &&\n      rights.territory_allowlist.length > 0 &&
+      rights?.rights_holder && rights.license_reference && rights.evidence_uri && rights.approved_by && rights.approved_at &&
+      rights.territory_allowlist.length > 0 &&
       (rightsExpiry === null || (Number.isFinite(rightsExpiry) && rightsExpiry > Date.now()))
     );
 
