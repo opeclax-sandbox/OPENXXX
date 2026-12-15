@@ -16,7 +16,7 @@ Authorization: Bearer <Supabase access token>
 ```
 
 The API requires:
-- `YOTI_API_TOKEN`, `YOTI_SDK_ID`, and `YOTI_NOTIFICATION_URL`.
+- `YOTI_SDK_ID`, `YOTI_AVS_PRIVATE_KEY_PEM`, and `YOTI_NOTIFICATION_URL`.
 - `TRUST_CLOUDFLARE_COUNTRY_HEADER=true`.
 - A Cloudflare-proxied origin where direct origin access is blocked and Cloudflare overwrites `CF-IPCountry`.
 
@@ -28,7 +28,7 @@ The returned `verificationUrl` opens Yoti's hosted verification flow.
 
 For test runs, set `YOTI_ENVIRONMENT=sandbox`. The adapter then creates sessions at `https://age.yoti.com/sandbox/api/v1/sessions` and returns the hosted test view at `https://age.yoti.com/sandbox`. Production remains the default unless the environment is explicitly set to `sandbox`.
 
-The AVS sandbox requires a verified Yoti organisation, sandbox service/SDK ID and a short-lived OAuth access token from Yoti Central Authentication with the `avs:sessions:create` scope. The sandbox integration guide describes private-key JWT authentication (PS384) and the OAuth token grant. Store the PEM private key and any token only in the secret manager; never commit them. The current adapter accepts the bearer access token as `YOTI_API_TOKEN`; it does not yet mint or refresh OAuth tokens automatically.
+The AVS sandbox requires a verified Yoti organisation, sandbox service/SDK ID and a private key from Yoti Hub. The adapter signs a short-lived JWT client assertion with PS384 (`iss` and `sub` set to `sdk:<SDK_ID>`, `aud` set to the Central Auth token URL, a unique `jti`, and a 30-minute `iat`/`exp` window), then exchanges it at `https://auth.api.yoti.com/v1/oauth/token` using the `client_credentials` grant and `avs:sessions:create` scope. The resulting bearer token is cached in process memory and reused until near expiry. Store `YOTI_AVS_PRIVATE_KEY_PEM` only in the server secret manager; never commit it or expose it to browser bundles.
 
 Run the sandbox sequence with a configured public HTTPS webhook:
 1. Create an 18+ `OVER` session.
@@ -37,7 +37,7 @@ Run the sandbox sequence with a configured public HTTPS webhook:
 4. Repeat with a failing result, duplicate notification and expired session.
 5. Confirm only a verified sandbox outcome changes the test database and that no sandbox result is treated as production evidence.
 
-Yoti sandbox responses are mocked and do not perform real age checks. A real webhook delivery test is still pending until the Yoti sandbox account, credentials and public notification endpoint are configured.
+Yoti sandbox responses are mocked and do not perform real age checks. A real webhook delivery test is still pending until the Yoti sandbox account, credentials and public notification endpoint are configured. The endpoint must be publicly reachable over HTTPS and return HTTP 200 only after durable, idempotent processing; Yoti retries notifications when it does not receive a 200 response.
 
 ### Yoti notification
 
@@ -45,7 +45,7 @@ Yoti sandbox responses are mocked and do not perform real age checks. A real web
 POST /v1/webhooks/yoti-age-assurance
 ```
 
-Yoti's notification signature is RSA-SHA256 with RSA-PSS padding. Verification follows Yoti's documented canonicalization: remove `sequence_number` and `signature`, JSON serialize the remaining fields, remove whitespace, then verify the Base64 signature using the configured Yoti Age Verification public key.
+Yoti's notification signature is RSA-SHA256 with RSA-PSS padding. The official notification documentation provides the public verification key and canonicalization instructions; its example payload uses a placeholder signature, not a valid signed fixture. Therefore, locally generated-key tests validate the verifier mechanics but do not prove acceptance of a real Yoti-signed payload. Verification follows Yoti's documented canonicalization: remove `sequence_number` and `signature`, JSON serialize the remaining fields, remove whitespace, then verify the Base64 signature using the configured Yoti Age Verification public key.
 
 Mapping:
 - `session_key` + `reference_id` must match a pending server-created session.
@@ -61,8 +61,8 @@ Set `AGE_ASSURANCE_VALIDITY_DAYS` only after selecting the re-verification polic
 ### Yoti environment variables
 
 ```dotenv
-YOTI_API_TOKEN=
 YOTI_SDK_ID=
+YOTI_AVS_PRIVATE_KEY_PEM=
 YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM=
 YOTI_NOTIFICATION_URL=https://api.example.com/v1/webhooks/yoti-age-assurance
 AGE_ASSURANCE_VALIDITY_DAYS=
