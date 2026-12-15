@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
+import { pipeline, Transform } from "node:stream";
 import { createServerAuthorizationRepository } from "../adapters/supabase/authorization-repository.js";
 import { createServerProviderEventRepository } from "../adapters/supabase/provider-event-repository.js";
 import { SupabaseRestClient } from "../adapters/supabase/rest-client.js";
@@ -292,7 +293,15 @@ export function createApp(
         });
         if (!object.body) return res.end();
         if (object.body instanceof Uint8Array) return res.end(Buffer.from(object.body));
-        object.body.pipe(res);
+        const body = object.body;
+        const trackProgress = new Transform({
+          transform(chunk, _encoding, callback) {
+            timer.refresh();
+            callback(null, chunk);
+          }
+        });
+        const timer = setTimeout(() => trackProgress.destroy(new Error("HLS_BODY_READ_TIMEOUT")), 15_000).unref();
+        pipeline(body, trackProgress, res, () => clearTimeout(timer));
         return;
       } catch (error) {
         if (error instanceof Error && /HLS_TOKEN|HLS_REFERENCE|HLS_OBJECT_KEY/.test(error.message)) {
