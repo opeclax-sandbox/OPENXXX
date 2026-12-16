@@ -1,0 +1,62 @@
+name: Guarded auto-merge
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  pull_request_review:
+    types: [submitted]
+  check_suite:
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+
+concurrency:
+  group: guarded-auto-merge-${{ github.event.pull_request.number || github.event.check_suite.pull_requests[0].number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  request-auto-merge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check release gates and request native GitHub auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.check_suite.pull_requests[0].number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${PR_NUMBER}" || "${PR_NUMBER}" == "null" ]]; then
+            echo "No associated pull request; safely skipping."
+            exit 0
+          fi
+
+          pr="$(gh pr view "${PR_NUMBER}" --json isDraft,baseRefName,headRefName,reviewDecision,labels)"
+          if ! jq -e '
+            .isDraft == false and
+            .baseRefName == "main" and
+            (.headRefName | startswith("feature/")) and
+            .reviewDecision == "APPROVED" and
+            ([.labels[].name] | index("release-ready") != null) and
+            ([.labels[].name] | index("automerge") != null)
+          ' <<<"${pr}" >/dev/null; then
+            echo "Release gates are not all satisfied; safely skipping without requesting a merge."
+            exit 0
+          fi
+
+          checks="$(gh pr checks "${PR_NUMBER}" --json name,state)"
+          if ! jq -e '
+            all(.[]; .state == "SUCCESS") and
+            any(.[]; .name == "verify" and .state == "SUCCESS") and
+            any(.[]; .name == "local-stack" and .state == "SUCCESS")
+          ' <<<"${checks}" >/dev/null; then
+            echo "Required checks are missing, pending, or unsuccessful; safely skipping."
+            exit 0
+          fi
+
+          gh pr merge "${PR_NUMBER}" --auto --squash
