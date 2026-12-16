@@ -1,0 +1,52 @@
+openapi: 3.1.0
+info:
+  title: OPENXXX Playback and Catalog API
+  version: 0.1.0
+  description: Initial contract. Playback remains disabled until production security adapters are implemented.
+servers:
+  - url: http://127.0.0.1:8787
+paths:
+  /health:
+    get:
+      summary: Service health
+      responses:
+        "200":
+          description: Service is responding
+  /v1/catalog/{videoId}:
+    get:
+      summary: Get a published catalog item
+      parameters:
+        - in: path
+          name: videoId
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Published catalog item }
+        "404": { description: Not found or not publishable }
+  /v1/playback:
+    post:
+      summary: Request an authorized playback grant
+      description: Returns 503 until authentication, age assurance, entitlement and rights adapters are configured.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [videoId]
+              properties:
+                videoId: { type: string }
+                preferredMode: { type: string, enum: [direct, managed] }
+      responses:
+        "200": { description: Short-lived playback grant }
+        "401": { description: Viewer authentication required }
+        "403": { description: Age, entitlement or rights check failed }
+        "503": { description: Playback guard not configured }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
