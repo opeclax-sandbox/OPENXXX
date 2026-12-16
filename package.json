@@ -1,0 +1,27 @@
+{
+  "name": "openxxx-vod-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hybrid VOD platform foundation for HXX and ClipViet",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test src/services/direct-resolver.test.ts src/security/playback-policy.test.ts src/workers/managed-ingestion-worker.test.ts src/adapters/supabase/rest-client.test.ts src/adapters/supabase/authorization-repository.test.ts src/adapters/providers/signed-webhook.test.ts src/adapters/supabase/provider-event-repository.test.ts src/adapters/providers/yoti-age-assurance.test.ts src/adapters/storage/r2-presigned-delivery.test.ts src/adapters/storage/r2-hls-gateway.test.ts src/adapters/providers/yoti-session.test.ts src/adapters/providers/yoti-oauth-token.test.ts src/adapters/providers/yoti-sandbox.test.ts src/adapters/providers/mux-playback-signer.test.ts src/adapters/supabase/migration.test.ts src/http/server.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0",
+    "@electric-sql/pglite": "^0.3.14"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.800.0",
+    "@aws-sdk/s3-request-presigner": "^3.800.0"
+  }
+}
