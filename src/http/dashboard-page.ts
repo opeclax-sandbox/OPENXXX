@@ -1,4 +1,4 @@
-export const dashboardPageHtml = String.raw\`<!doctype html>
+export const dashboardPageHtml = String.raw`<!doctype html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
@@ -97,4 +97,4 @@ if (!url || !key) {
   window.addEventListener("pagehide", () => listener.subscription.unsubscribe(), { once: true });
 }
 </script>
-</body></html>\`;
+</body></html>`;
