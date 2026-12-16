@@ -61,6 +61,7 @@ test("fails closed for mismatched sessions, invalid thresholds, expired sessions
   assert.equal(normalizeYotiNotification(payload, { ...context, referenceId: "wrong" }, 30, now), null);
   assert.equal(normalizeYotiNotification(payload, { ...context, threshold: 16 }, 30, now), null);
   assert.equal(normalizeYotiNotification(payload, { ...context, providerExpiresAt: "2026-12-01T00:00:00.000Z" }, 30, now), null);
+  assert.equal(normalizeYotiNotification({ ...payload, state: "FAIL" }, context, 30, now)?.status, "rejected");
   assert.equal(normalizeYotiNotification({ ...payload, state: "ERROR" }, context, 30, now)?.status, "rejected");
   assert.equal(normalizeYotiNotification(payload, context, 0, now), null);
 });
