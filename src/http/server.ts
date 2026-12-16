@@ -22,6 +22,7 @@ import { DirectStreamingResolver, validateProviderUrl } from "../services/direct
 import { SourceRegistry } from "../services/source-registry.js";
 import { PlaybackPolicy } from "../security/playback-policy.js";
 import { authPageHtml } from "./auth-page.js";
+import { dashboardPageHtml } from "./dashboard-page.js";
 
 const json = (res: ServerResponse, status: number, body: unknown) => {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -79,6 +80,11 @@ export function createApp(
 
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
+    if (req.method === "GET" && url.pathname === "/dashboard") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      return res.end(dashboardPageHtml.replace("__SUPABASE_URL__", supabase?.url ?? "").replace("__SUPABASE_PUBLISHABLE_KEY__", supabase?.publishableKey ?? ""));
+    }
+
     if (req.method === "GET" && url.pathname === "/auth") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
       return res.end(authPageHtml.replace("__SUPABASE_URL__", supabase?.url ?? "").replace("__SUPABASE_PUBLISHABLE_KEY__", supabase?.publishableKey ?? ""));
