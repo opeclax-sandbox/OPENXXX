@@ -142,7 +142,7 @@ if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
   });
   window.addEventListener("pagehide", () => authListener.subscription.unsubscribe(), { once: true });
   const { data: current, error: sessionError } = await supabase.auth.getUser();
-  if (current?.user) showSignedIn(current.user);
+  if (current?.user) { showSignedIn(current.user); location.replace("/dashboard"); }
   else if (sessionError && sessionError.name !== "AuthSessionMissingError") setNotice("Không thể xác minh phiên hiện tại. Hãy đăng nhập lại.", "error");
 
   form.addEventListener("submit", async (event) => {
@@ -165,6 +165,7 @@ if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
       const { data: verified, error: verifyError } = await supabase.auth.getUser(data.session?.access_token);
       if (verifyError || !verified.user) throw verifyError || new Error("SESSION_NOT_VERIFIED");
       showSignedIn(verified.user);
+      location.assign("/dashboard");
     } catch (error) {
       setNotice(error?.message || "Đăng nhập không thành công.", "error");
     } finally {
@@ -179,7 +180,7 @@ if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
       const provider = button.dataset.provider.toLowerCase();
       const { error } = await supabase.auth.signInWithOAuth({
         provider,
-        options: { redirectTo: window.location.origin + "/auth" }
+        options: { redirectTo: window.location.origin + "/auth?next=%2Fdashboard" }
       });
       if (error) throw error;
     } catch (error) {
@@ -218,6 +219,6 @@ if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
     password.placeholder = "Nhập mật khẩu mới";
   }
 }
-</script>>
+</script>
 </body>
 </html>`;
