@@ -42,6 +42,12 @@ jobs:
 
           pr="$(gh pr view "${PR_NUMBER}" --json isDraft,baseRefName,headRefName,reviewDecision,labels)"
           jq -e '
+            echo "No associated pull request; safely skipping."
+            exit 0
+          fi
+
+          pr="$(gh pr view "${PR_NUMBER}" --json isDraft,baseRefName,headRefName,reviewDecision,labels)"
+          if ! jq -e '
             .isDraft == false and
             .baseRefName == "main" and
             (.headRefName | startswith("feature/")) and
@@ -62,5 +68,19 @@ jobs:
             echo "Required checks are missing, pending, or unsuccessful. Refusing to request auto-merge."
             exit 1
           }
+          ' <<<"${pr}" >/dev/null; then
+            echo "Release gates are not all satisfied; safely skipping without requesting a merge."
+            exit 0
+          fi
+
+          checks="$(gh pr checks "${PR_NUMBER}" --json name,state)"
+          if ! jq -e '
+            all(.[]; .state == "SUCCESS") and
+            any(.[]; .name == "verify" and .state == "SUCCESS") and
+            any(.[]; .name == "local-stack" and .state == "SUCCESS")
+          ' <<<"${checks}" >/dev/null; then
+            echo "Required checks are missing, pending, or unsuccessful; safely skipping."
+            exit 0
+          fi
 
           gh pr merge "${PR_NUMBER}" --auto --squash

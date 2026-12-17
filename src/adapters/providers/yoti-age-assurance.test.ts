@@ -15,7 +15,7 @@ const context = {
   providerExpiresAt: "2027-02-01T00:00:00.000Z"
 };
 
-function signedPayload(): YotiNotification {
+function signedPayload(includeEvidence = true): YotiNotification {
   const payload = {
     method: "AGE_ESTIMATION",
     age: 28,
@@ -23,7 +23,7 @@ function signedPayload(): YotiNotification {
     reference_id: "opaque-ref-1",
     id: "2480375e-ddc0-4832-9b82-b1d14af5cf75",
     timestamp: 1_800_000_000,
-    evidence_id: "da4070de-3d34-44b3-b95a-a8fa576e70a6",
+    ...(includeEvidence ? { evidence_id: "da4070de-3d34-44b3-b95a-a8fa576e70a6" } : {}),
     state: "COMPLETE",
     check_type: "PASSIVE",
     sequence_number: 1
@@ -61,6 +61,13 @@ test("fails closed for mismatched sessions, invalid thresholds, expired sessions
   assert.equal(normalizeYotiNotification(payload, { ...context, referenceId: "wrong" }, 30, now), null);
   assert.equal(normalizeYotiNotification(payload, { ...context, threshold: 16 }, 30, now), null);
   assert.equal(normalizeYotiNotification(payload, { ...context, providerExpiresAt: "2026-12-01T00:00:00.000Z" }, 30, now), null);
+  assert.equal(normalizeYotiNotification({ ...payload, state: "FAIL" }, context, 30, now)?.status, "rejected");
   assert.equal(normalizeYotiNotification({ ...payload, state: "ERROR" }, context, 30, now)?.status, "rejected");
   assert.equal(normalizeYotiNotification(payload, context, 0, now), null);
+});
+
+test("rejects an authentic COMPLETE notification without an evidence ID", () => {
+  const payload = signedPayload(false);
+  assert.equal(verifyYotiNotification(payload, publicKeyPem), true);
+  assert.equal(normalizeYotiNotification(payload, context, 30, new Date(1_800_000_100_000)), null);
 });
