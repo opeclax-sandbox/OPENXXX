@@ -50,16 +50,31 @@ test("refuses insecure notification URLs and invalid SDK IDs", async () => {
   }, "00000000-0000-4000-8000-000000000001"), /YOTI_CONFIGURATION_INVALID/);
 });
 
-
-test("mints a Yoti AVS sandbox OAuth token with a PS384 client assertion and reuses it", async () => {
+function generateSandboxKeyPair() {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 3072 });
-  const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-  const publicKeyPem = publicKey.export({ type: "spki", format: "pem" }).toString();
-  let authCalls = 0;
+  return {
+    privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    publicKey
+  };
+}
+
+const authUrl = "https://auth.api.yoti.com/v1/oauth/token";
+const sandboxSessionsUrl = "https://age.yoti.com/sandbox/api/v1/sessions";
+const issuedAt = Date.parse("2027-01-01T00:00:00.500Z");
+const sandboxSdkId = "98765432-4321-4321-4321-210987654321";
+const { privateKeyPem, publicKey } = generateSandboxKeyPair();
+
+function tokenResponse(accessToken: string, expiresIn = 120): Response {
+  return Response.json({ access_token: accessToken, expires_in: expiresIn });
+}
+
+test("signs a fresh PS384 assertion when a sandbox token reaches the refresh window", async () => {
+  const assertionIds = new Set<string>();
+  const config = { sdkId: sandboxSdkId, privateKeyPem };
   const tokenFetcher: typeof fetch = async (input, init) => {
-    authCalls += 1;
-    assert.equal(String(input), "https://auth.api.yoti.com/v1/oauth/token");
+    assert.equal(String(input), authUrl);
     assert.equal(init?.method, "POST");
+    assert.equal(new Headers(init?.headers).get("content-type"), "application/x-www-form-urlencoded");
     const form = new URLSearchParams(String(init?.body));
     assert.equal(form.get("grant_type"), "client_credentials");
     assert.equal(form.get("scope"), "avs:sessions:create");
@@ -67,49 +82,139 @@ test("mints a Yoti AVS sandbox OAuth token with a PS384 client assertion and reu
     const assertion = form.get("client_assertion");
     assert.ok(assertion);
     const [header, claims, signature] = assertion.split(".");
-    assert.equal(JSON.parse(Buffer.from(header, "base64url").toString()).alg, "PS384");
+    assert.ok(header && claims && signature);
+    assert.deepEqual(JSON.parse(Buffer.from(header, "base64url").toString()), { alg: "PS384", typ: "JWT" });
     const decoded = JSON.parse(Buffer.from(claims, "base64url").toString()) as Record<string, unknown>;
-    assert.equal(decoded.iss, "sdk:12345678-1234-1234-1234-123456789012");
+    assert.equal(decoded.iss, `sdk:${config.sdkId}`);
     assert.equal(decoded.sub, decoded.iss);
-    assert.equal(decoded.aud, "https://auth.api.yoti.com/v1/oauth/token");
-    assert.equal((decoded.exp as number) - (decoded.iat as number), 1800);
+    assert.equal(decoded.aud, authUrl);
+    const expectedIat = Math.floor(issuedAt / 1000) + (assertionIds.size === 0 ? 0 : 60);
+    assert.equal(decoded.iat, expectedIat);
+    assert.equal(decoded.exp, expectedIat + 1800);
+    assert.ok(typeof decoded.jti === "string" && decoded.jti.length > 0);
+    assert.equal(assertionIds.has(decoded.jti), false, "each exchange needs a unique assertion ID");
+    assertionIds.add(decoded.jti);
     assert.equal(cryptoVerify("sha384", Buffer.from(`${header}.${claims}`), {
-      key: publicKeyPem,
+      key: publicKey,
       padding: constants.RSA_PKCS1_PSS_PADDING,
       saltLength: 48
     }, Buffer.from(signature, "base64url")), true);
-    return new Response(JSON.stringify({ access_token: "sandbox-access-token", expires_in: 1800 }), { status: 200 });
+    return tokenResponse(`sandbox-token-${assertionIds.size}`);
   };
-  const config = { sdkId: "12345678-1234-1234-1234-123456789012", privateKeyPem };
-  assert.equal(await createYotiSandboxAccessToken(config, tokenFetcher), "sandbox-access-token");
-  assert.equal(await createYotiSandboxAccessToken(config, tokenFetcher), "sandbox-access-token");
-  assert.equal(authCalls, 1);
+
+  assert.equal(await createYotiSandboxAccessToken(config, tokenFetcher, issuedAt), "sandbox-token-1");
+  assert.equal(await createYotiSandboxAccessToken(config, tokenFetcher, issuedAt + 59_999), "sandbox-token-1");
+  assert.equal(await createYotiSandboxAccessToken(config, tokenFetcher, issuedAt + 60_000), "sandbox-token-2");
+  assert.equal(await createYotiSandboxAccessToken(config, tokenFetcher, issuedAt + 60_001), "sandbox-token-2");
+  assert.equal(assertionIds.size, 2);
 });
 
-test("creates a sandbox session through Central Auth then AVS using the cached bearer token", async () => {
-  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 3072 });
-  const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+test("keeps sandbox tokens separate across SDK IDs and private keys", async () => {
+  const original = { sdkId: "sandbox-cache-sdk", privateKeyPem };
+  const differentSdk = { ...original, sdkId: "sandbox-other-sdk" };
+  const rotated = { ...original, privateKeyPem: generateSandboxKeyPair().privateKeyPem };
+  let authCalls = 0;
+  const fetcher: typeof fetch = async () => tokenResponse(`sandbox-token-${++authCalls}`);
+
+  assert.equal(await createYotiSandboxAccessToken(original, fetcher, issuedAt), "sandbox-token-1");
+  assert.equal(await createYotiSandboxAccessToken(differentSdk, fetcher, issuedAt), "sandbox-token-2");
+  assert.equal(await createYotiSandboxAccessToken(rotated, fetcher, issuedAt), "sandbox-token-3");
+  assert.equal(await createYotiSandboxAccessToken(original, fetcher, issuedAt), "sandbox-token-1");
+  assert.equal(authCalls, 3);
+});
+
+test("rejects invalid OAuth configuration or signing keys before sending a request", async (t) => {
+  const config = { sdkId: sandboxSdkId, privateKeyPem };
+  const fetcher: typeof fetch = async () => assert.fail("invalid credentials must not reach Central Auth");
+  const cases = [
+    { name: "invalid SDK ID", config: { ...config, sdkId: "bad" }, error: "YOTI_OAUTH_CONFIGURATION_INVALID" },
+    { name: "blank key", config: { ...config, privateKeyPem: " \n" }, error: "YOTI_OAUTH_CONFIGURATION_INVALID" },
+    { name: "unparseable key", config: { ...config, privateKeyPem: "not a private key" }, error: "YOTI_OAUTH_PRIVATE_KEY_INVALID" }
+  ];
+  for (const { name, config, error } of cases) {
+    await t.test(name, async () => {
+      await assert.rejects(createYotiSandboxAccessToken(config, fetcher, issuedAt), { message: error });
+    });
+  }
+});
+
+test("rejects invalid OAuth token responses without caching them", async (t) => {
+  const cases = [
+    { name: "missing token", body: '{"expires_in":120}' },
+    { name: "numeric token", body: '{"access_token":42,"expires_in":120}' },
+    { name: "empty token", body: '{"access_token":"","expires_in":120}' },
+    { name: "missing lifetime", body: '{"access_token":"invalid"}' },
+    { name: "string lifetime", body: '{"access_token":"invalid","expires_in":"120"}' },
+    { name: "non-finite lifetime", body: '{"access_token":"invalid","expires_in":1e309}' },
+    { name: "lifetime below 120 seconds", body: '{"access_token":"invalid","expires_in":119}' }
+  ];
+  for (const [index, { name, body }] of cases.entries()) {
+    await t.test(name, async () => {
+      const config = { sdkId: `sandbox-response-${index}`, privateKeyPem };
+      await assert.rejects(
+        createYotiSandboxAccessToken(config, async () => new Response(body), issuedAt),
+        { message: "YOTI_OAUTH_TOKEN_RESPONSE_INVALID" }
+      );
+      assert.equal(await createYotiSandboxAccessToken(config, async () => tokenResponse("valid"), issuedAt), "valid");
+    });
+  }
+});
+
+test("creates sandbox sessions through AVS and reuses the Central Auth token", async () => {
+  const config = {
+    sdkId: "87654321-4321-4321-4321-210987654321",
+    privateKeyPem,
+    notificationUrl: "https://test.example.com/v1/webhooks/yoti-age-assurance",
+    ttlSeconds: 600
+  };
+  const referenceIds = [
+    "00000000-0000-4000-8000-000000000003",
+    "00000000-0000-4000-8000-000000000004"
+  ];
+  const expiresAt = "2027-01-01T00:15:00.000Z";
+  const requestedReferences: string[] = [];
   const calls: string[] = [];
   const fetcher: typeof fetch = async (input, init) => {
     calls.push(String(input));
-    if (String(input) === "https://auth.api.yoti.com/v1/oauth/token") {
-      return new Response(JSON.stringify({ access_token: "sandbox-access-token", expires_in: 1800 }), { status: 200 });
+    if (String(input) === authUrl) {
+      return tokenResponse("sandbox-access-token", 1800);
     }
-    assert.equal(String(input), "https://age.yoti.com/sandbox/api/v1/sessions");
-    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer sandbox-access-token");
-    return new Response(JSON.stringify({
-      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-      expires_at: "2027-01-01T00:15:00.000Z"
-    }), { status: 200 });
+    assert.equal(String(input), sandboxSessionsUrl);
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get("authorization"), "Bearer sandbox-access-token");
+    assert.equal(headers.get("yoti-sdk-id"), config.sdkId);
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.notification_url, config.notificationUrl);
+    assert.equal(body.ttl, config.ttlSeconds);
+    requestedReferences.push(body.reference_id);
+    return Response.json({ id: `sandbox-session-${requestedReferences.length}`, expires_at: expiresAt });
   };
-  const session = await createYotiSandboxAgeSession({
-    sdkId: "87654321-4321-4321-4321-210987654321",
+
+  for (const [index, referenceId] of referenceIds.entries()) {
+    const session = await createYotiSandboxAgeSession(config, referenceId, fetcher);
+    assert.equal(session.sessionId, `sandbox-session-${index + 1}`);
+    assert.equal(session.referenceId, referenceId);
+    assert.equal(session.expiresAt, expiresAt);
+    const userUrl = new URL(session.userUrl);
+    assert.equal(userUrl.origin + userUrl.pathname, "https://age.yoti.com/sandbox");
+    assert.equal(userUrl.searchParams.get("sessionId"), session.sessionId);
+    assert.equal(userUrl.searchParams.get("sdkId"), config.sdkId);
+    assert.equal(userUrl.href.includes("sandbox-access-token"), false);
+  }
+  assert.deepEqual(requestedReferences, referenceIds);
+  assert.deepEqual(calls, [authUrl, sandboxSessionsUrl, sandboxSessionsUrl]);
+});
+
+test("does not create a sandbox session if Central Auth rejects the token request", async () => {
+  const config = {
+    sdkId: "sandbox-denied-sdk",
     privateKeyPem,
     notificationUrl: "https://test.example.com/v1/webhooks/yoti-age-assurance"
-  }, "00000000-0000-4000-8000-000000000003", fetcher);
-  assert.deepEqual(calls, [
-    "https://auth.api.yoti.com/v1/oauth/token",
-    "https://age.yoti.com/sandbox/api/v1/sessions"
-  ]);
-  assert.equal(session.userUrl.startsWith("https://age.yoti.com/sandbox?sessionId="), true);
+  };
+  const calls: string[] = [];
+  await assert.rejects(createYotiSandboxAgeSession(config, "00000000-0000-4000-8000-000000000005", async (input) => {
+    calls.push(String(input));
+    return Response.json({ access_token: "must-not-use", expires_in: 1800 }, { status: 401 });
+  }), { message: "YOTI_OAUTH_TOKEN_REQUEST_FAILED" });
+  assert.deepEqual(calls, [authUrl]);
 });
