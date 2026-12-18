@@ -17,9 +17,10 @@ const supabase = supabaseUrl && supabasePublishableKey
   ? { url: supabaseUrl, publishableKey: supabasePublishableKey, ...(serviceRoleKey ? { serviceRoleKey } : {}) }
   : undefined;
 
-const yotiPrivateKeyPem = process.env.YOTI_PRIVATE_KEY_PEM;
+const yotiSandbox = process.env.YOTI_ENVIRONMENT === "sandbox";
+const yotiPrivateKeyPem = process.env.YOTI_PRIVATE_KEY_PEM || process.env.YOTI_AVS_PRIVATE_KEY_PEM;
 const yotiSdkId = process.env.YOTI_SDK_ID;
-const yotiOAuth = yotiPrivateKeyPem && yotiSdkId
+const yotiOAuth = yotiSandbox && yotiPrivateKeyPem && yotiSdkId
   ? new YotiOAuthTokenProvider({ sdkId: yotiSdkId, privateKeyPem: yotiPrivateKeyPem.replace(/\\n/g, "\n") })
   : undefined;
 
@@ -28,10 +29,10 @@ const providerConfig = {
   ...(process.env.ENTITLEMENT_WEBHOOK_SECRET ? { entitlementSecret: process.env.ENTITLEMENT_WEBHOOK_SECRET } : {}),
   ...(process.env.AGE_ASSURANCE_PROVIDER ? { ageAssuranceProvider: process.env.AGE_ASSURANCE_PROVIDER } : {}),
   ...(process.env.ENTITLEMENT_ISSUER ? { entitlementIssuer: process.env.ENTITLEMENT_ISSUER } : {}),
-  ...(process.env.YOTI_API_TOKEN ? { yotiApiToken: process.env.YOTI_API_TOKEN } : {}),
+  ...(!yotiSandbox && process.env.YOTI_API_TOKEN ? { yotiApiToken: process.env.YOTI_API_TOKEN } : {}),
   ...(yotiSdkId ? { yotiSdkId } : {}),
   ...(yotiOAuth ? { yotiGetAccessToken: () => yotiOAuth.getAccessToken() } : {}),
-  ...(process.env.YOTI_ENVIRONMENT === "sandbox" ? { yotiEnvironment: "sandbox" as const } : {}),
+  ...(yotiSandbox ? { yotiEnvironment: "sandbox" as const } : {}),
   ...(process.env.YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM ? { yotiPublicKeyPem: process.env.YOTI_AGE_ASSURANCE_PUBLIC_KEY_PEM.replace(/\\n/g, "\n") } : {}),
   ...(process.env.YOTI_NOTIFICATION_URL ? { yotiNotificationUrl: process.env.YOTI_NOTIFICATION_URL } : {}),
   ...(process.env.AGE_ASSURANCE_VALIDITY_DAYS ? { ageAssuranceValidityDays: Number(process.env.AGE_ASSURANCE_VALIDITY_DAYS) } : {}),

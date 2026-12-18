@@ -1,3 +1,5 @@
+import { createHash, randomUUID, sign as cryptoSign, constants } from "node:crypto";
+
 export type YotiEnvironment = "production" | "sandbox";
 
 export interface YotiAgeSessionConfig {
@@ -81,4 +83,106 @@ export async function createYotiAgeSession(
     expiresAt: payload.expires_at,
     userUrl: userUrl.toString()
   };
+}
+
+
+export interface YotiSandboxOAuthConfig {
+  sdkId: string;
+  privateKeyPem: string;
+}
+
+interface CachedYotiToken {
+  accessToken: string;
+  expiresAt: number;
+}
+
+const YOTI_AUTH_URL = "https://auth.api.yoti.com/v1/oauth/token";
+const yotiTokenCache = new Map<string, CachedYotiToken>();
+
+function base64Url(value: string | Buffer): string {
+  return Buffer.from(value).toString("base64url");
+}
+
+/**
+ * Obtains and reuses an AVS sandbox OAuth token using Yoti's PS384
+ * private-key JWT client assertion flow. Keep the private key server-side.
+ */
+export async function createYotiSandboxAccessToken(
+  config: YotiSandboxOAuthConfig,
+  fetcher: typeof fetch = fetch,
+  now = Date.now()
+): Promise<string> {
+  if (!/^[a-zA-Z0-9_-]{14,40}$/.test(config.sdkId) || !config.privateKeyPem.trim()) {
+    throw new Error("YOTI_OAUTH_CONFIGURATION_INVALID");
+  }
+
+  const cacheKey = `${config.sdkId}:${createHash("sha256").update(config.privateKeyPem).digest("hex")}`;
+  const cached = yotiTokenCache.get(cacheKey);
+  if (cached && cached.expiresAt - now > 60_000) return cached.accessToken;
+
+  const issuedAt = Math.floor(now / 1000);
+  const assertionHeader = base64Url(JSON.stringify({ alg: "PS384", typ: "JWT" }));
+  const assertionPayload = base64Url(JSON.stringify({
+    iss: `sdk:${config.sdkId}`,
+    sub: `sdk:${config.sdkId}`,
+    aud: YOTI_AUTH_URL,
+    jti: randomUUID(),
+    exp: issuedAt + 30 * 60,
+    iat: issuedAt
+  }));
+  const signingInput = `${assertionHeader}.${assertionPayload}`;
+  let assertionSignature: Buffer;
+  try {
+    assertionSignature = cryptoSign("sha384", Buffer.from(signingInput), {
+      key: config.privateKeyPem,
+      padding: constants.RSA_PKCS1_PSS_PADDING,
+      saltLength: 48
+    });
+  } catch {
+    throw new Error("YOTI_OAUTH_PRIVATE_KEY_INVALID");
+  }
+  const clientAssertion = `${signingInput}.${assertionSignature.toString("base64url")}`;
+  const body = new URLSearchParams({
+    grant_type: "client_credentials",
+    scope: "avs:sessions:create",
+    client_assertion_type: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+    client_assertion: clientAssertion,
+    comment: "openxxx-avs-sandbox"
+  });
+
+  const response = await fetcher(YOTI_AUTH_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (!response.ok) throw new Error("YOTI_OAUTH_TOKEN_REQUEST_FAILED");
+  const payload = await response.json() as Record<string, unknown>;
+  if (typeof payload.access_token !== "string" || !payload.access_token ||
+      typeof payload.expires_in !== "number" || !Number.isFinite(payload.expires_in) ||
+      payload.expires_in < 120) {
+    throw new Error("YOTI_OAUTH_TOKEN_RESPONSE_INVALID");
+  }
+
+  yotiTokenCache.set(cacheKey, {
+    accessToken: payload.access_token,
+    expiresAt: now + payload.expires_in * 1000
+  });
+  return payload.access_token;
+}
+
+/** Creates a sandbox session using the cached/reused Central Auth OAuth token. */
+export async function createYotiSandboxAgeSession(
+  config: Omit<YotiAgeSessionConfig, "apiToken" | "environment"> & YotiSandboxOAuthConfig,
+  referenceId: string,
+  fetcher: typeof fetch = fetch
+): Promise<YotiAgeSession> {
+  const apiToken = await createYotiSandboxAccessToken(config, fetcher);
+  return createYotiAgeSession({
+    apiToken,
+    sdkId: config.sdkId,
+    notificationUrl: config.notificationUrl,
+    environment: "sandbox",
+    ...(config.ttlSeconds !== undefined ? { ttlSeconds: config.ttlSeconds } : {})
+  }, referenceId, fetcher);
 }
