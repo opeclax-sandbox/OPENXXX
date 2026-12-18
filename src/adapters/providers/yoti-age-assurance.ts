@@ -1,7 +1,6 @@
 import {
   constants,
   verify as cryptoVerify,
-  type KeyLike
 } from "node:crypto";
 import type { AgeAssuranceEvent } from "./signed-webhook.js";
 
@@ -24,7 +23,8 @@ export interface YotiSessionContext {
   viewerId: string;
   countryCode: string;
   verificationType: "OVER";
-  threshold: 18;
+  threshold: number;
+  providerExpiresAt: string;
 }
 
 export function verifyYotiNotification(
@@ -49,7 +49,7 @@ export function verifyYotiNotification(
       "sha256",
       Buffer.from(canonical, "utf8"),
       {
-        key: publicKeyPem as KeyLike,
+        key: publicKeyPem,
         padding: constants.RSA_PKCS1_PSS_PADDING,
         saltLength: constants.RSA_PSS_SALTLEN_AUTO
       },
@@ -71,11 +71,14 @@ export function normalizeYotiNotification(
       !/^[0-9a-f-]{36}$/i.test(session.viewerId) ||
       !/^[A-Z]{2}$/.test(session.countryCode) ||
       session.verificationType !== "OVER" || session.threshold !== 18 ||
+      !Number.isFinite(Date.parse(session.providerExpiresAt)) || Date.parse(session.providerExpiresAt) <= now.getTime() ||
       !Number.isInteger(validityDays) || validityDays < 1 || validityDays > 365) return null;
 
   const occurredAt = new Date(notification.timestamp * 1000);
   if (!Number.isFinite(occurredAt.getTime()) || occurredAt.getTime() > now.getTime() + 300_000) return null;
   const verified = notification.state === "COMPLETE";
+  const evidenceId = notification.evidence_id;
+  if (verified && (typeof evidenceId !== "string" || !evidenceId.trim())) return null;
   const status: AgeAssuranceEvent["status"] = verified ? "verified" : "rejected";
   const verifiedAt = verified ? occurredAt.toISOString() : null;
   const expiresAt = verified
@@ -87,7 +90,7 @@ export function normalizeYotiNotification(
     viewerId: session.viewerId,
     status,
     countryCode: session.countryCode,
-    proofReference: verified && notification.evidence_id ? notification.evidence_id : null,
+    proofReference: verified ? evidenceId ?? null : null,
     verifiedAt,
     expiresAt,
     revokedAt: null,

@@ -1,12 +1,21 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { randomUUID } from "node:crypto";
+import { pipeline, Transform } from "node:stream";
 import { createServerAuthorizationRepository } from "../adapters/supabase/authorization-repository.js";
 import { createServerProviderEventRepository } from "../adapters/supabase/provider-event-repository.js";
 import { SupabaseRestClient } from "../adapters/supabase/rest-client.js";
 import { SupabaseSourceRepository } from "../adapters/supabase/source-repository.js";
+import { createServerManagedMediaRepository } from "../adapters/supabase/managed-media-repository.js";
+import { createServerYotiSessionRepository } from "../adapters/supabase/yoti-session-repository.js";
+import type { R2PresignedDeliveryAdapter } from "../adapters/storage/r2-presigned-delivery.js";
+import type { R2HlsGateway } from "../adapters/storage/r2-hls-gateway.js";
 import { SupabaseViewerIdentityAdapter } from "../adapters/supabase/viewer-identity.js";
 import {
   normalizeAgeAssuranceEvent, normalizeEntitlementEvent, verifyProviderSignature
 } from "../adapters/providers/signed-webhook.js";
+import { createYotiAgeSession } from "../adapters/providers/yoti-session.js";
+import type { MuxPlaybackSigner } from "../adapters/providers/mux-playback-signer.js";
+import { normalizeYotiNotification, verifyYotiNotification } from "../adapters/providers/yoti-age-assurance.js";
 import type { Rights } from "../domain/types.js";
 import { CatalogAggregator } from "../services/catalog-aggregator.js";
 import { DirectStreamingResolver, validateProviderUrl } from "../services/direct-resolver.js";
@@ -45,13 +54,25 @@ export interface ProviderWebhookRuntimeConfig {
   entitlementSecret?: string;
   ageAssuranceProvider?: string;
   entitlementIssuer?: string;
+  yotiApiToken?: string;
+  yotiGetAccessToken?: () => Promise<string>;
+  yotiSdkId?: string;
+  yotiPublicKeyPem?: string;
+  yotiNotificationUrl?: string;
+  yotiEnvironment?: "production" | "sandbox";
+  ageAssuranceValidityDays?: number;
+  trustCloudflareCountryHeader?: boolean;
 }
 
 export function createApp(
   registry: SourceRegistry,
   allowlist: string[],
   supabase?: SupabaseRuntimeConfig,
-  providerConfig: ProviderWebhookRuntimeConfig = {}
+  providerConfig: ProviderWebhookRuntimeConfig = {},
+  delivery?: R2PresignedDeliveryAdapter,
+  hlsDelivery?: R2HlsGateway,
+  muxSigner?: MuxPlaybackSigner,
+  playbackCorsOrigins: string[] = []
 ) {
   const catalog = new CatalogAggregator(registry);
 
@@ -59,6 +80,97 @@ export function createApp(
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "GET" && url.pathname === "/health") {
       return json(res, 200, { status: "ok", service: "openxxx", stage: "provider-adapter-integration" });
+    }
+
+    if (req.method === "POST" && url.pathname === "/v1/age-assurance/session") {
+      if (!supabase?.url || !supabase.publishableKey || !supabase.serviceRoleKey ||
+          (!providerConfig.yotiApiToken && !providerConfig.yotiGetAccessToken) || !providerConfig.yotiSdkId || !providerConfig.yotiNotificationUrl ||
+          providerConfig.trustCloudflareCountryHeader !== true) {
+        return json(res, 503, { error: "YOTI_AGE_ASSURANCE_NOT_CONFIGURED" });
+      }
+      try {
+        const identity = await new SupabaseViewerIdentityAdapter(supabase.url, supabase.publishableKey)
+          .authenticate(req.headers.authorization);
+        if (!identity) return json(res, 401, { error: "AUTHENTICATION_REQUIRED" });
+        const countryHeader = req.headers["cf-ipcountry"];
+        const countryCode = typeof countryHeader === "string" ? countryHeader.toUpperCase() : "";
+        if (!/^[A-Z]{2}$/.test(countryCode) || countryCode === "XX") {
+          return json(res, 403, { error: "TRUSTED_COUNTRY_UNAVAILABLE" });
+        }
+        const referenceId = randomUUID();
+        const yotiSession = await createYotiAgeSession({
+          ...(providerConfig.yotiApiToken ? { apiToken: providerConfig.yotiApiToken } : {}),
+          ...(providerConfig.yotiGetAccessToken ? { getAccessToken: providerConfig.yotiGetAccessToken } : {}),
+          sdkId: providerConfig.yotiSdkId,
+          notificationUrl: providerConfig.yotiNotificationUrl,
+          environment: providerConfig.yotiEnvironment ?? "production"
+        }, referenceId);
+        await createServerYotiSessionRepository(
+          supabase.url, supabase.publishableKey, supabase.serviceRoleKey
+        ).create({
+          providerSessionId: yotiSession.sessionId,
+          referenceId,
+          viewerId: identity.id,
+          countryCode,
+          providerExpiresAt: yotiSession.expiresAt
+        });
+        return json(res, 201, {
+          provider: "yoti",
+          sessionId: yotiSession.sessionId,
+          verificationUrl: yotiSession.userUrl,
+          expiresAt: yotiSession.expiresAt
+        });
+      } catch {
+        return json(res, 503, { error: "YOTI_SESSION_CREATE_UNAVAILABLE" });
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/v1/webhooks/yoti-age-assurance") {
+      if (!supabase?.url || !supabase.publishableKey || !supabase.serviceRoleKey ||
+          !providerConfig.yotiPublicKeyPem || !providerConfig.ageAssuranceValidityDays) {
+        return json(res, 503, { error: "YOTI_WEBHOOK_NOT_CONFIGURED" });
+      }
+      try {
+        const raw = await readBody(req);
+        const payload = parseJson(raw);
+        if (!verifyYotiNotification(payload, providerConfig.yotiPublicKeyPem)) {
+          return json(res, 401, { error: "YOTI_SIGNATURE_INVALID" });
+        }
+        const notification = payload;
+        const sessions = createServerYotiSessionRepository(
+          supabase.url, supabase.publishableKey, supabase.serviceRoleKey
+        );
+        const session = await sessions.findPending(notification.session_key, notification.reference_id);
+        if (!session) return json(res, 200, { accepted: true, ignored: true });
+        if (notification.sequence_number <= session.sequenceNumber) {
+          return json(res, 200, { accepted: true, duplicate: true });
+        }
+        const event = normalizeYotiNotification(notification, {
+          providerSessionId: session.providerSessionId,
+          referenceId: session.referenceId,
+          viewerId: session.viewerId,
+          countryCode: session.countryCode,
+          verificationType: "OVER",
+          threshold: 18,
+          providerExpiresAt: session.providerExpiresAt
+        }, providerConfig.ageAssuranceValidityDays);
+        if (!event) return json(res, 400, { error: "YOTI_NOTIFICATION_INVALID" });
+        const events = createServerProviderEventRepository(
+          supabase.url, supabase.publishableKey, supabase.serviceRoleKey,
+          { ageProvider: "yoti", entitlementIssuer: providerConfig.entitlementIssuer ?? "openxxx-entitlements" }
+        );
+        const result = await events.saveAgeAssurance(event, raw);
+        await sessions.advance({
+          ...session,
+          status: event.status,
+          sequenceNumber: notification.sequence_number
+        });
+        return json(res, 200, { accepted: true, result });
+      } catch (error) {
+        if (error instanceof Error && error.message === "REQUEST_BODY_TOO_LARGE") return json(res, 413, { error: "REQUEST_BODY_TOO_LARGE" });
+        if (error instanceof Error && error.message === "INVALID_JSON") return json(res, 400, { error: "INVALID_JSON" });
+        return json(res, 503, { error: "YOTI_WEBHOOK_PROCESSING_UNAVAILABLE" });
+      }
     }
 
     if (req.method === "POST" && (url.pathname === "/v1/webhooks/age-assurance" || url.pathname === "/v1/webhooks/entitlements")) {
@@ -128,6 +240,77 @@ export function createApp(
       return item ? json(res, 200, item) : json(res, 404, { error: "NOT_FOUND" });
     }
 
+    if (req.method === "OPTIONS" && url.pathname.startsWith("/v1/managed/hls/")) {
+      const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
+      if (!origin || !playbackCorsOrigins.includes(origin)) {
+        return json(res, 403, { error: "PLAYBACK_ORIGIN_NOT_ALLOWED" });
+      }
+      res.writeHead(204, {
+        "access-control-allow-origin": origin,
+        "access-control-allow-methods": "GET, OPTIONS",
+        "access-control-allow-headers": "Range, If-Range",
+        "access-control-expose-headers": "Accept-Ranges, Content-Length, Content-Range, ETag",
+        "access-control-max-age": "600",
+        "vary": "Origin",
+        "cache-control": "no-store"
+      });
+      return res.end();
+    }
+
+    if (req.method === "GET" && url.pathname.startsWith("/v1/managed/hls/")) {
+      if (!hlsDelivery) return json(res, 503, { error: "R2_HLS_DELIVERY_NOT_CONFIGURED" });
+      const token = url.pathname.slice("/v1/managed/hls/".length);
+      if (!token || token.length > 4096) return json(res, 400, { error: "HLS_TOKEN_INVALID" });
+      const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
+      if (origin && !playbackCorsOrigins.includes(origin)) return json(res, 403, { error: "PLAYBACK_ORIGIN_NOT_ALLOWED" });
+      const corsHeaders = origin ? {
+        "access-control-allow-origin": origin,
+        "access-control-expose-headers": "Accept-Ranges, Content-Length, Content-Range, ETag",
+        "vary": "Origin"
+      } : {};
+      try {
+        const range = typeof req.headers.range === "string" ? req.headers.range : undefined;
+        const object = await hlsDelivery.getObject(token, range);
+        if (object.manifest !== undefined) {
+          res.writeHead(200, {
+            "content-type": object.contentType,
+            "cache-control": "private, no-store",
+            "x-content-type-options": "nosniff",
+            ...corsHeaders
+          });
+          return res.end(object.manifest);
+        }
+        const status = object.contentRange ? 206 : 200;
+        res.writeHead(status, {
+          "content-type": object.contentType,
+          "cache-control": "private, no-store",
+          "accept-ranges": "bytes",
+          "x-content-type-options": "nosniff",
+          ...(object.contentLength !== undefined ? { "content-length": object.contentLength } : {}),
+          ...(object.contentRange ? { "content-range": object.contentRange } : {}),
+          ...(object.etag ? { etag: object.etag } : {}),
+          ...corsHeaders
+        });
+        if (!object.body) return res.end();
+        if (object.body instanceof Uint8Array) return res.end(Buffer.from(object.body));
+        const body = object.body;
+        const trackProgress = new Transform({
+          transform(chunk, _encoding, callback) {
+            timer.refresh();
+            callback(null, chunk);
+          }
+        });
+        const timer = setTimeout(() => trackProgress.destroy(new Error("HLS_BODY_READ_TIMEOUT")), 15_000).unref();
+        pipeline(body, trackProgress, res, () => clearTimeout(timer));
+        return;
+      } catch (error) {
+        if (error instanceof Error && /HLS_TOKEN|HLS_REFERENCE|HLS_OBJECT_KEY/.test(error.message)) {
+          return json(res, 403, { error: "HLS_TOKEN_INVALID_OR_EXPIRED" });
+        }
+        return json(res, 503, { error: "HLS_OBJECT_UNAVAILABLE" });
+      }
+    }
+
     if (req.method === "POST" && url.pathname === "/v1/playback") {
       if (!supabase?.url || !supabase.publishableKey || !supabase.serviceRoleKey) {
         return json(res, 503, { error: "PLAYBACK_GUARD_NOT_CONFIGURED" });
@@ -164,10 +347,59 @@ export function createApp(
         };
         const decision = policy.authorize(viewer, rights);
         if (!decision.allowed) return json(res, 403, { error: decision.reason ?? "PLAYBACK_DENIED" });
-        // Validate the configured host boundary, but do not return provider URLs until
-        // a signed delivery adapter is implemented and configured.
-        validateProviderUrl(source.url, allowlist);
-        return json(res, 503, { error: "SIGNED_DELIVERY_NOT_CONFIGURED" });
+        const deliveryMode = body.deliveryMode ?? "direct";
+        if (deliveryMode !== "direct" && deliveryMode !== "managed") {
+          return json(res, 400, { error: "INVALID_DELIVERY_MODE" });
+        }
+        if (deliveryMode === "direct") {
+          const providerUrl = validateProviderUrl(source.url, allowlist);
+          if (providerUrl.hostname === "stream.mux.com" && muxSigner) {
+            const signed = muxSigner.signPlaybackUrl(providerUrl.toString());
+            return json(res, 200, {
+              mode: "direct",
+              videoId: body.videoId,
+              sourceId: source.id,
+              provider: signed.provider,
+              protocol: "hls",
+              playbackUrl: signed.url,
+              expiresAt: signed.expiresAt
+            });
+          }
+          return json(res, 503, { error: "DIRECT_SIGNED_DELIVERY_NOT_CONFIGURED" });
+        }
+        if (!snapshot.sourceRights.canStore) {
+          return json(res, 403, { error: "MANAGED_STORAGE_RIGHTS_DENIED" });
+        }
+        const managedMedia = await createServerManagedMediaRepository(
+          supabase.url, supabase.publishableKey, supabase.serviceRoleKey
+        ).getReadyObject(source.id);
+        if (!managedMedia) return json(res, 503, { error: "MANAGED_MEDIA_NOT_READY" });
+        if (managedMedia.protocol === "hls") {
+          if (!hlsDelivery) return json(res, 503, { error: "R2_HLS_DELIVERY_NOT_CONFIGURED" });
+          const signed = hlsDelivery.createManifestUrl(managedMedia.objectKey, identity.id);
+          return json(res, 200, {
+            mode: "managed",
+            videoId: body.videoId,
+            sourceId: source.id,
+            protocol: "hls",
+            playbackUrl: signed.url,
+            expiresAt: signed.expiresAt
+          });
+        }
+        if (!delivery) return json(res, 503, { error: "R2_DELIVERY_NOT_CONFIGURED" });
+        const signed = await delivery.createPlaybackUrl({
+          objectKey: managedMedia.objectKey,
+          protocol: managedMedia.protocol,
+          contentType: managedMedia.contentType
+        });
+        return json(res, 200, {
+          mode: "managed",
+          videoId: body.videoId,
+          sourceId: source.id,
+          protocol: signed.protocol,
+          playbackUrl: signed.url,
+          expiresAt: signed.expiresAt
+        });
       } catch (error) {
         if (error instanceof Error && error.message === "REQUEST_BODY_TOO_LARGE") return json(res, 413, { error: "REQUEST_BODY_TOO_LARGE" });
         if (error instanceof Error && error.message === "INVALID_JSON") return json(res, 400, { error: "INVALID_JSON" });

@@ -38,3 +38,20 @@ test("normalizes active entitlement only with a valid window", () => {
   assert.equal(normalizeEntitlementEvent({ ...valid, endsAt: "2020-01-01T00:00:00.000Z" }, eventId), null);
   assert.equal(normalizeEntitlementEvent({ ...valid, eventId: "forged" }, eventId), null);
 });
+
+test("accepts explicit expired and revoked outcomes as non-authorizing states", () => {
+  const base = {
+    eventId, viewerId: "user-1", countryCode: "VN", proofReference: null,
+    verifiedAt: null, expiresAt: null, revokedAt: null,
+    occurredAt: "2026-12-01T00:00:00.000Z"
+  };
+  assert.equal(normalizeAgeAssuranceEvent({ ...base, status: "expired" }, eventId)?.status, "expired");
+  assert.equal(normalizeAgeAssuranceEvent({
+    ...base, status: "revoked", revokedAt: "2026-12-02T00:00:00.000Z"
+  }, eventId)?.status, "revoked");
+  assert.equal(normalizeEntitlementEvent({
+    eventId, viewerId: "user-1", contentId: "content-1", entitlementCode: "watch",
+    status: "revoked", externalReference: null, startsAt: "2026-12-01T00:00:00.000Z",
+    endsAt: null, occurredAt: "2026-12-02T00:00:00.000Z"
+  }, eventId)?.status, "revoked");
+});

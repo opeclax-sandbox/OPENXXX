@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { AgeAssuranceEvent, EntitlementEvent } from "../providers/signed-webhook.js";
 import { SupabaseRestClient } from "./rest-client.js";
 
-interface TimestampRow { updated_at: string; }
+type SaveResult = "saved" | "stale" | "duplicate";
 
 export interface ProviderWebhookConfig {
   ageProvider: string;
@@ -29,63 +29,48 @@ export class SupabaseProviderEventRepository {
     this.entitlementIssuer = providerName(config.entitlementIssuer);
   }
 
-  async saveAgeAssurance(event: AgeAssuranceEvent, rawBody: string): Promise<"saved" | "stale"> {
-    const current = await this.admin.select<TimestampRow>("viewer_age_assurance", {
-      select: "updated_at", viewer_id: `eq.${event.viewerId}`, provider: `eq.${this.ageProvider}`, limit: "1"
-    });
-    if (current[0] && Date.parse(current[0].updated_at) > Date.parse(event.occurredAt)) return "stale";
-
-    await this.admin.upsert("viewer_age_assurance", {
+  async saveAgeAssurance(event: AgeAssuranceEvent, rawBody: string): Promise<SaveResult> {
+    return this.save(this.ageProvider, "age_assurance", event, rawBody, {
       viewer_id: event.viewerId,
-      provider: this.ageProvider,
       status: event.status,
       proof_reference_hash: event.proofReference ? sha256(event.proofReference) : null,
       country_code: event.countryCode,
       verified_at: event.verifiedAt,
       expires_at: event.expiresAt,
-      revoked_at: event.revokedAt,
-      updated_at: event.occurredAt
-    }, "viewer_id,provider");
-
-    await this.recordEvent(this.ageProvider, event.eventId, "age_assurance", event.occurredAt, rawBody);
-    return "saved";
+      revoked_at: event.revokedAt
+    });
   }
 
-  async saveEntitlement(event: EntitlementEvent, rawBody: string): Promise<"saved" | "stale"> {
-    const current = await this.admin.select<TimestampRow>("viewer_entitlements", {
-      select: "updated_at",
-      viewer_id: `eq.${event.viewerId}`,
-      content_id: `eq.${event.contentId}`,
-      entitlement_code: `eq.${event.entitlementCode}`,
-      issuer: `eq.${this.entitlementIssuer}`,
-      limit: "1"
-    });
-    if (current[0] && Date.parse(current[0].updated_at) > Date.parse(event.occurredAt)) return "stale";
-
-    await this.admin.upsert("viewer_entitlements", {
+  async saveEntitlement(event: EntitlementEvent, rawBody: string): Promise<SaveResult> {
+    return this.save(this.entitlementIssuer, "entitlement", event, rawBody, {
       viewer_id: event.viewerId,
       content_id: event.contentId,
       entitlement_code: event.entitlementCode,
       status: event.status,
-      issuer: this.entitlementIssuer,
       external_reference_hash: event.externalReference ? sha256(event.externalReference) : null,
       starts_at: event.startsAt,
-      ends_at: event.endsAt,
-      updated_at: event.occurredAt
-    }, "viewer_id,content_id,entitlement_code,issuer");
-
-    await this.recordEvent(this.entitlementIssuer, event.eventId, "entitlement", event.occurredAt, rawBody);
-    return "saved";
+      ends_at: event.endsAt
+    });
   }
 
-  private async recordEvent(provider: string, eventId: string, eventType: string, occurredAt: string, rawBody: string): Promise<void> {
-    await this.admin.insert("provider_webhook_events", {
-      provider,
-      event_id: eventId,
-      event_type: eventType,
-      payload_hash: sha256(rawBody),
-      occurred_at: occurredAt
-    }, true);
+  private async save(
+    provider: string,
+    eventType: "age_assurance" | "entitlement",
+    event: AgeAssuranceEvent | EntitlementEvent,
+    rawBody: string,
+    state: Record<string, unknown>
+  ): Promise<SaveResult> {
+    const result = await this.admin.rpc("save_provider_webhook_event", {
+      p_provider: provider,
+      p_event_id: event.eventId,
+      p_event_type: eventType,
+      p_payload_hash: sha256(rawBody),
+      p_occurred_at: event.occurredAt,
+      p_state: state
+    });
+    if (result === "reused") throw new Error("PROVIDER_EVENT_ID_REUSED");
+    if (result === "saved" || result === "stale" || result === "duplicate") return result;
+    throw new Error("Unexpected provider event write response");
   }
 }
 
