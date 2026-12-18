@@ -77,6 +77,8 @@ export function normalizeYotiNotification(
   const occurredAt = new Date(notification.timestamp * 1000);
   if (!Number.isFinite(occurredAt.getTime()) || occurredAt.getTime() > now.getTime() + 300_000) return null;
   const verified = notification.state === "COMPLETE";
+  const evidenceId = notification.evidence_id;
+  if (verified && (typeof evidenceId !== "string" || !evidenceId.trim())) return null;
   const status: AgeAssuranceEvent["status"] = verified ? "verified" : "rejected";
   const verifiedAt = verified ? occurredAt.toISOString() : null;
   const expiresAt = verified
@@ -88,7 +90,7 @@ export function normalizeYotiNotification(
     viewerId: session.viewerId,
     status,
     countryCode: session.countryCode,
-    proofReference: verified && notification.evidence_id ? notification.evidence_id : null,
+    proofReference: verified ? evidenceId ?? null : null,
     verifiedAt,
     expiresAt,
     revokedAt: null,

@@ -41,6 +41,7 @@ create table if not exists public.hxx_source_catalog (
     or (
       nullif(trim(rights_holder), '') is not null
       and nullif(trim(license_reference), '') is not null
+      and rights_evidence_url is not null
       and rights_evidence_url ~* '^https://'
       and performer_age_verified = true
       and performer_consent_verified = true
