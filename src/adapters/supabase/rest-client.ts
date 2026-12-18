@@ -61,6 +61,23 @@ export class SupabaseRestClient {
     return rows as T[];
   }
 
+  async rpc(name: string, args: Record<string, unknown>): Promise<unknown> {
+    if (!/^[a-z_][a-z0-9_]*$/i.test(name)) throw new Error("Invalid Supabase RPC identifier");
+    const response = await this.fetcher(`${this.baseUrl}/rest/v1/rpc/${name}`, {
+      method: "POST",
+      headers: {
+        apikey: this.publishableKey,
+        authorization: `Bearer ${this.accessToken}`,
+        "content-type": "application/json",
+        accept: "application/json"
+      },
+      body: JSON.stringify(args),
+      signal: AbortSignal.timeout(8_000)
+    });
+    if (!response.ok) throw new SupabaseRequestError("Supabase RPC rejected", response.status);
+    return await response.json() as unknown;
+  }
+
   async upsert<T>(table: string, row: Record<string, unknown>, onConflict: string): Promise<T[]> {
     if (!/^[a-z_][a-z0-9_]*$/i.test(table) || !/^[a-z_,]+$/i.test(onConflict)) throw new Error("Invalid Supabase upsert target");
     const response = await this.fetcher(`${this.baseUrl}/rest/v1/${table}?on_conflict=${encodeURIComponent(onConflict)}`, {

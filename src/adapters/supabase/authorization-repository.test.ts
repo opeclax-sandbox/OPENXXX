@@ -29,3 +29,24 @@ test("does not treat incomplete rights evidence as an approved streaming grant",
   assert.equal(result.sourceRights.approved, false);
   assert.equal(result.sourceRights.canStream, false);
 });
+
+test("denies an entitlement that expires while the authorization reads are in flight", async (t) => {
+  const expiry = Date.parse("2026-12-15T12:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now: expiry - 1 });
+  let finishRightsRead!: (response: Response) => void;
+  const rightsRead = new Promise<Response>((resolve) => { finishRightsRead = resolve; });
+  const client = new SupabaseRestClient("https://project.supabase.co", "sb_publishable_test", "server-only-token",
+    async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/source_rights_grants")) return rightsRead;
+      if (url.pathname.endsWith("/viewer_entitlements")) {
+        assert.match(url.searchParams.get("or")!, /ends_at\.gt\.2026-12-15T11:59:59\.999Z/);
+        return Response.json([{ status: "active", starts_at: "2026-12-01T00:00:00Z", ends_at: new Date(expiry).toISOString() }]);
+      }
+      return Response.json([]);
+    });
+  const snapshot = new SupabaseAuthorizationRepository(client).getSnapshot("user-id", "content-id", "catalog-id");
+  t.mock.timers.setTime(expiry);
+  finishRightsRead(Response.json([]));
+  assert.equal((await snapshot).entitled, false);
+});

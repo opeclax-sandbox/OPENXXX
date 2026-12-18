@@ -217,4 +217,22 @@ test("does not create a sandbox session if Central Auth rejects the token reques
     return Response.json({ access_token: "must-not-use", expires_in: 1800 }, { status: 401 });
   }), { message: "YOTI_OAUTH_TOKEN_REQUEST_FAILED" });
   assert.deepEqual(calls, [authUrl]);
+
+test("uses the cached OAuth token provider when configured", async () => {
+  let authorization = "";
+  let tokenCalls = 0;
+  await createYotiAgeSession({
+    getAccessToken: async () => { tokenCalls += 1; return "yta-cached-token"; },
+    sdkId: "12345678-1234-1234-1234-123456789012",
+    notificationUrl: "https://test.example.com/v1/webhooks/yoti-age-assurance",
+    environment: "sandbox"
+  }, "00000000-0000-4000-8000-000000000003", async (_input, init) => {
+    authorization = new Headers(init?.headers).get("authorization") ?? "";
+    return new Response(JSON.stringify({
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      expires_at: "2026-12-16T12:15:00.000Z"
+    }), { status: 200 });
+  });
+  assert.equal(authorization, "Bearer yta-cached-token");
+  assert.equal(tokenCalls, 1);
 });

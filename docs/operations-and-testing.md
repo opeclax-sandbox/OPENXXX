@@ -44,3 +44,14 @@ curl -i http://127.0.0.1:8787/health
 ```
 
 Expected health response: HTTP 200 with `status=ok`. Playback currently returns HTTP 503 until all required viewer and rights adapters are configured.
+
+
+## HLS gateway and provider signer validation
+
+The R2 HLS gateway rewrites relative child playlist, segment, and URI-attribute references into short-lived, asset-directory-scoped capabilities. It forwards byte-range requests to R2 and streams media objects without buffering complete segments. The gateway rejects external URLs, query-bearing references, path traversal and references outside the manifest's asset directory.
+
+Set `R2_HLS_TOKEN_SECRET` to at least 32 random bytes, `API_PUBLIC_BASE_URL` to the public HTTPS API origin, and `PLAYBACK_CORS_ORIGINS` to the exact HXX and ClipViet player origins. The token URL is a bearer capability; do not log it. HLS DRM, external key servers, low-latency HLS and live playlists are not enabled.
+
+The Mux signer is limited to account-owned signed Playback IDs at `stream.mux.com/{PLAYBACK_ID}.m3u8`. The currently observed `test-streams.mux.dev`, `demo.unified-streaming.com` and `bitdash-a.akamaihd.net` entries are public reference/demo assets, not evidence of provider accounts owned by this deployment. Direct playback remains disabled for those demo hosts.
+
+CI verifies token signatures, expiry, manifest rewriting, traversal rejection, and byte-range forwarding using mocked R2 storage. It does not prove live R2 access or live provider authorization. Those require owned credentials and an approved test asset.
